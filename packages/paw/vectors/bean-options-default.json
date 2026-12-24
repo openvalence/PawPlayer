@@ -1,0 +1,93 @@
+{
+  "name": "bean: without options a document plays at its defaults",
+  "op": "bean",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          },
+          "layers": [
+            {
+              "id": "v",
+              "kind": "variant",
+              "keys": [
+                [
+                  500,
+                  900
+                ],
+                [
+                  1500,
+                  900
+                ]
+              ]
+            }
+          ],
+          "controls": [
+            {
+              "id": "v",
+              "type": "bool",
+              "default": true,
+              "binds": [
+                {
+                  "layer": "v",
+                  "param": "enabled"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "expect": {
+    "channels": {
+      "stroke": [
+        [
+          0,
+          1000
+        ],
+        [
+          500,
+          900
+        ],
+        [
+          1500,
+          900
+        ],
+        [
+          2000,
+          1000
+        ]
+      ]
+    },
+    "skipped": [],
+    "dropped": []
+  }
+}

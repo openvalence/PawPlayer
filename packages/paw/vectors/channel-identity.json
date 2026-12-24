@@ -1,0 +1,54 @@
+{
+ "name": "no layers: the channels as written",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     5,
+     500
+    ]
+   ]
+  }
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     5,
+     500
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

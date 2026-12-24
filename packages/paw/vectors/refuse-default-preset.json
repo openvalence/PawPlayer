@@ -1,0 +1,12 @@
+{
+ "name": "defaultPreset names a preset",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "defaultPreset": "p"
+ },
+ "error": "defaultPreset: not a preset id"
+}

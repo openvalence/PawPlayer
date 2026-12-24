@@ -1,0 +1,33 @@
+{
+  "name": "bean: a document that is not a valid paw document",
+  "op": "bean",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1001
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "error": "documents[0].paw: channels.stroke[0]: position not an integer 0..1000"
+}

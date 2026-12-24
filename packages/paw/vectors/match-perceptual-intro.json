@@ -1,0 +1,206 @@
+{
+  "name": "match: two videos behind the same three-cut intro: the cuts agree but nothing after the intro looks alike, so no match",
+  "op": "match",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 35963,
+      "fps": [
+        30,
+        1
+      ],
+      "shots": {
+        "hash": "dct64",
+        "cuts": [
+          0,
+          1200,
+          2300,
+          3500,
+          4700,
+          10537,
+          15994,
+          20506,
+          24798,
+          29884
+        ],
+        "h": [
+          [
+            "3d9f18da6321da2c",
+            "3d9f98da6325da2d",
+            "3d9f19da6321da2d"
+          ],
+          [
+            "06f41e926fdcb5f0",
+            "06f43e926fccb5f2",
+            "06f41e826fdcb5f2"
+          ],
+          [
+            "4e651d4f3f1f8fb0",
+            "4e661d4f3f1fafb0",
+            "4e641d4f3f1b8fb0"
+          ],
+          [
+            "b82801d8aae0a2d1",
+            "b82801dcabe0a2f1",
+            "b82801d8abe082d1"
+          ],
+          [
+            "5cc482c36a7126ac",
+            "54d482c36a7127ac",
+            "54c482c16a7126ac"
+          ],
+          [
+            "5a076be3861502ae",
+            "5a076be3849542ae",
+            "5a056be3869502ae"
+          ],
+          [
+            "8e74b6e72ab84cce",
+            "ce74b6ef2a984cce",
+            "8e7436e72a984cce"
+          ],
+          [
+            "3928295a21c39948",
+            "392c295b21c3b948",
+            "392c295a21d39948"
+          ],
+          [
+            "ee20e9e003d5d83f",
+            "ce20e9e00355d83b",
+            "ee20e9e00355d8bf"
+          ],
+          [
+            "d5bb2c7627dcc488",
+            "d5bb247623dce488",
+            "d5bba47627dcc488"
+          ]
+        ]
+      }
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "video": {
+    "durationMs": 39963,
+    "fps": [
+      30,
+      1
+    ],
+    "shots": {
+      "hash": "dct64",
+      "cuts": [
+        0,
+        1200,
+        2300,
+        3500,
+        5300,
+        9559,
+        15216,
+        19012,
+        23011,
+        27870,
+        32193,
+        36142
+      ],
+      "h": [
+        [
+          "3d9f18da6321da2c",
+          "3d9f98da6325da2d",
+          "3d9f19da6321da2d"
+        ],
+        [
+          "06f41e926fdcb5f0",
+          "06f43e926fccb5f2",
+          "06f41e826fdcb5f2"
+        ],
+        [
+          "4e651d4f3f1f8fb0",
+          "4e661d4f3f1fafb0",
+          "4e641d4f3f1b8fb0"
+        ],
+        [
+          "b82801d8aae0a2d1",
+          "b82801dcabe0a2f1",
+          "b82801d8abe082d1"
+        ],
+        [
+          "b54b73112e627c66",
+          "bb0d9ef2bc99be65",
+          "9e1bfdf9a2e8c06b"
+        ],
+        [
+          "da05ce603988cb07",
+          "a0e0ae04bd339a6d",
+          "08c5b72f44b4eff6"
+        ],
+        [
+          "3c855855be71bff7",
+          "190f4bcdd21a54c1",
+          "0b4858e68c8795bb"
+        ],
+        [
+          "d4d77623f43b1c45",
+          "6eb7d6848d4eb414",
+          "1e9284aa9dd15a81"
+        ],
+        [
+          "0d716141908e6a57",
+          "aea32f257a2d5c05",
+          "2cdb448ebeb5e9a4"
+        ],
+        [
+          "3d707a39b4dbc24b",
+          "8213063b0e309a8a",
+          "f175d96b763d43f8"
+        ],
+        [
+          "666519233602e4df",
+          "b5dba5ed92342a52",
+          "f3c671c93659c289"
+        ],
+        [
+          "3827a0946f11b7e3",
+          "f2d5ee904db6226f",
+          "85010518ec28357b"
+        ]
+      ]
+    }
+  },
+  "expect": {
+    "match": null,
+    "confidence": 0.08,
+    "offsetMs": 0,
+    "scale": 1,
+    "coverage": 0.9,
+    "gaps": [
+      [
+        35963,
+        39963
+      ]
+    ]
+  }
+}

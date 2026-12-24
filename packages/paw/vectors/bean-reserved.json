@@ -1,0 +1,70 @@
+{
+  "name": "bean: the reserved signature block is accepted, not acted on",
+  "op": "bean",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ],
+      "sha256": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
+      "frames": 50,
+      "size": 10
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ],
+    "signature": {
+      "alg": "ed25519"
+    },
+    "label": "x",
+    "author": "y",
+    "tool": "z",
+    "created": "2026-12-03T10:00:00Z"
+  },
+  "expect": {
+    "channels": {
+      "stroke": [
+        [
+          0,
+          1000
+        ],
+        [
+          1000,
+          0
+        ],
+        [
+          2000,
+          1000
+        ]
+      ]
+    },
+    "skipped": [],
+    "dropped": []
+  }
+}

@@ -1,0 +1,248 @@
+/* The look is Phosphor's: its chassis tokens (src/style.css there), Chakra Petch and Martian Mono. */
+@font-face { font-family: 'Chakra Petch'; src: url('./fonts/ChakraPetch-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Chakra Petch'; src: url('./fonts/ChakraPetch-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Martian Mono'; src: url('./fonts/MartianMono.woff2') format('woff2'); font-weight: 300 700; font-display: swap; }
+/* the wide display type (Title.svelte) */
+@font-face { font-family: 'Archivo'; src: url('./fonts/Archivo.woff2') format('woff2'); font-weight: 700 900; font-stretch: 100% 125%; font-display: swap; }
+/* how far a wipe is, 0..1; a number, so it can settle */
+@property --u { syntax: '<number>'; inherits: false; initial-value: 0; }
+
+:root {
+  --bg: #08090B; --bg-raised: #0D0F13; --bg-card: #111318; --bg-sunken: #040507;
+  --line-1: #1D2026; --line-2: #272B31; --line-3: #33373E; --line-4: #5C626C;
+  --tx-hi: #ECEFF4; --tx: #C3C8D1; --tx-mut: #8A909C; --tx-ghost: #5C626C;
+  --reality: #4DA6FF; --intent: #A78BFA; --highlight: #FF5CB3; --warn: #F5B94D; --bad: #FF4757;
+  --font: 'Chakra Petch', system-ui, sans-serif; --mono: 'Martian Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { font-size: 100%; }
+body { margin: 0; background: var(--bg); color: var(--tx); font-family: var(--font); line-height: 1.45; }
+button, input, select { font: inherit; color: inherit; }
+/* A button is its four corners and a word. Pointed at, cells run in from the side the pointer came from (data-from, App.svelte);
+   pressed, it is solid. The masks (--some, --edge) are lib/dither.js ditherVars(). At rest nothing is drawn.
+   .bare is a button that is something else to look at: a row, a card, a menu's line. */
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:not(.bare) { --c: var(--reality); --tick: var(--line-4); --u: 0; position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: .55em; min-height: 2.2rem; padding: 0 .95rem;
+  background: rgb(8 9 11 / .72); color: var(--tx); font: 500 .72rem/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+button:not(.bare)::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--tick); pointer-events: none; mask: conic-gradient(at 7px 7px, #0000 75%, #000 0) 0 0 / calc(100% - 7px) calc(100% - 7px); }
+button:not(.bare)::before, .meter::before { content: ''; position: absolute; z-index: -1; inset: 0; background: var(--c); --u: 0; --w: var(--edge-w); transition: --u .16s ease-out;
+  mask-image: var(--cellmask, var(--some)), var(--edge), linear-gradient(#000 0 0); mask-repeat: repeat, repeat-y, no-repeat; mask-composite: intersect, add;
+  mask-size: var(--cells), var(--edge-w) var(--edge-h), calc(var(--u) * (100% + var(--w)) - var(--w)) 100%; mask-position: 0 0, calc(var(--u) * (100% + 2 * var(--w)) - var(--w)) 0, 0 0; }
+button[data-from=right]:not(.bare, .live)::before { transform: scaleX(-1); }
+button:not(.bare, :disabled):hover { --tick: var(--c); color: var(--tx-hi); }
+button:not(.bare, :disabled):hover::before { --u: 1; opacity: .7; }
+button.go:not(:disabled):hover::before { opacity: 1; }
+button:not(.bare, :disabled):active { background: var(--c); color: var(--bg); }
+button:not(.bare)[aria-pressed=true], button:not(.bare)[aria-expanded=true] { background: var(--tx-hi); --tick: var(--tx-hi); color: var(--bg); }
+button:not(.bare)[aria-pressed=true]:hover, button:not(.bare)[aria-expanded=true]:hover { color: var(--bg); }
+button:not(.bare, .live):is([aria-pressed=true], [aria-expanded=true])::before { display: none; }
+button:disabled { cursor: default; opacity: .4; }
+button.bare { text-align: left; }
+/* the one thing to do here */
+button.go { background: var(--tx-hi); color: var(--bg); --c: var(--highlight); --tick: var(--tx-hi); --cellmask: linear-gradient(#000 0 0); }
+button.go:not(:disabled):hover, button.go:not(:disabled):active { color: var(--bg); }
+button.stop { --c: var(--bad); --tick: var(--bad); color: var(--tx-hi); }
+button.icon:not(.bare) { width: 2.2rem; padding: 0; background: none; --tick: transparent; }
+button.icon:not(.bare)[aria-pressed=true] { background: none; --tick: transparent; color: var(--tx-hi); }
+/* a few choices, one of them on */
+.seg { display: inline-flex; box-shadow: inset 0 0 0 1px var(--line-3); }
+.seg button:not(.bare)::after { display: none; }
+.seg button:not(.bare) { background: none; }
+.seg button:not(.bare)[aria-pressed=true] { background: var(--tx-hi); }
+select, input:not([type=range], [type=checkbox], [type=file]) { min-height: 2.2rem; max-width: 100%; background: var(--bg-sunken); border: 0; border-bottom: 1px solid var(--line-4); padding: 0 .7rem; color: var(--tx-hi); font-size: .95rem; border-radius: 0; }
+select { appearance: none; padding-right: 1.6rem; cursor: pointer; text-overflow: ellipsis;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 7 4' shape-rendering='crispEdges' fill='%23C3C8D1'%3E%3Cpath d='M0 0h7v1H0zM1 1h5v1H1zM2 2h3v1H2zM3 3h1v1H3z'/%3E%3C/svg%3E") calc(100% - .5rem) 50% / 10.5px 6px no-repeat var(--bg-sunken); }
+select:hover:not(:disabled), input:hover:not([type=range], [type=checkbox], :disabled) { border-color: var(--reality); }
+select:disabled, input:disabled { opacity: .5; cursor: default; }
+option { background: var(--bg-raised); color: var(--tx-hi); }
+input[type=number] { appearance: textfield; text-align: center; font-family: var(--mono); font-size: .8rem; }
+input[type=number]::-webkit-inner-spin-button { display: none; }
+/* a switch says what it is */
+input[type=checkbox] { appearance: none; flex: none; display: inline-grid; place-items: center; width: 2.9rem; height: 1.5rem; margin: 0; cursor: pointer; border: 1px solid var(--line-4); color: var(--tx-mut); font: 500 .68rem/1 var(--mono); letter-spacing: .05em; }
+input[type=checkbox]::before { content: 'OFF'; }
+input[type=checkbox]:checked { background: var(--highlight); border-color: var(--highlight); color: var(--bg); }
+input[type=checkbox]:checked::before { content: 'ON'; }
+input[type=checkbox]:hover { border-color: var(--reality); }
+h1, h2, h3, p { margin: 0; }
+:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+::selection { background: rgb(255 92 179 / .35); }
+.mono, .num { font-family: var(--mono); font-size: .85em; }
+
+html, body, #app, .app { height: 100%; }
+.app { display: flex; flex-direction: column; }
+/* Android draws the app edge to edge, under the status bar and the gesture bar */
+.app { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* and a page that scrolls would run under the status bar's icons, so a strip of the page's colour stays there */
+body::before { content: ''; position: fixed; inset: 0 0 auto 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 10; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem 1rem; background: var(--bg-raised); border-bottom: 1px solid var(--line-3); }
+.top h1 { flex: none; width: 12rem; }
+.mark { font: 800 expanded 1.5rem/1.1 Archivo, 'Arial Black', sans-serif; letter-spacing: -.01em; color: var(--tx-hi); white-space: nowrap; }
+.top .status { color: var(--tx-mut); font-size: .9rem; flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.stash-pane { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem; }
+.lib-pane, .edit-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.status .note { color: var(--warn); display: block; }
+.devbtn span { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.devbtn b { font-weight: 700; color: var(--tx-hi); }
+[aria-pressed=true].devbtn b { color: inherit; }
+/* playing on the device: the button is a meter, filled as far as the stroke is */
+button.live:not(.bare), button.live:not(.bare)[aria-pressed=true] { --c: var(--highlight); --tick: var(--highlight); --cellmask: var(--most); background: rgb(8 9 11 / .72); color: var(--tx-hi); }
+button.live:not(.bare)::before, button.live:not(.bare, :disabled):hover::before { --u: var(--at); transition: none; opacity: .5; }
+/* what went wrong, over whatever is on screen */
+.alerts { position: absolute; z-index: 6; left: 50%; bottom: 9rem; transform: translateX(-50%); width: min(38rem, calc(100% - 2rem)); display: grid; gap: .5rem; pointer-events: none; }
+.alert { display: flex; align-items: center; gap: 1rem; padding: .7rem .9rem; background: var(--bg-raised); border: 1px solid var(--warn); color: var(--tx-hi); pointer-events: auto; }
+.alert span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* The deck: Device (D) or Details (I), a column at the right edge. Device lies over what is there; in the player that is Details' column */
+.app { position: relative; --deck: min(27rem, 46%); }
+.device-pane { position: absolute; z-index: 5; right: 0; top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom); width: max(var(--deck), min(23rem, 100%)); overflow-y: auto; background: var(--bg); border-left: 1px solid var(--line-2); }
+.app:has(.screen.panel) .device-pane { width: var(--deck); }
+@media (prefers-reduced-motion: no-preference) { .device-pane, .side { animation: deck-in .16s ease-out; } }
+@keyframes deck-in { from { clip-path: inset(0 0 0 100%); } }
+
+/* The player: the video fills the window and the controls lie over it; the side panel (I) takes a column beside them, or
+   the lower half of an upright phone. .quiet: it plays and nothing moved for a while (App.svelte). */
+.screen { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: #000; }
+.screen.panel { grid-template-columns: minmax(0, 1fr) var(--deck); }
+.screen:not(.panel) .side { display: none; }
+@media (orientation: portrait) and (max-width: 900px) { .screen.panel { grid-template: minmax(0, 45fr) minmax(0, 55fr) / minmax(0, 1fr); } .app:has(.screen.panel) .device-pane { width: 100%; top: 45%; border-left: 0; } }
+.side { min-width: 0; min-height: 0; overflow-y: auto; background: var(--bg); border-left: 1px solid var(--line-2); }
+.deck > * { padding: 1rem 1.2rem 1.2rem; }
+.deck > * + * { border-top: 1px solid var(--line-1); }
+.deck h2 { display: flex; align-items: center; gap: .8rem; min-height: 1.5rem; margin-bottom: .6rem; font: 500 .72rem/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--tx-mut); }
+.deck h2 b { font-weight: 500; color: var(--tx-hi); }
+.deck h2 > :last-child:not(:first-child) { margin-left: auto; }
+.deck h2 button { min-height: 1.8rem; margin-block: -.3rem; }
+.stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; container-type: size; }
+.film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+.quiet .stage { cursor: none; }
+.over { position: absolute; transition: opacity .15s; }
+.quiet .over:not(.clear) { opacity: 0; pointer-events: none; }
+.head0 { inset: 0 0 auto 0; display: flex; align-items: flex-start; gap: .6rem; padding: .9rem 1.2rem 4rem; background: linear-gradient(rgb(0 0 0 / .85), rgb(0 0 0 / .55) 50%, transparent); }
+.over.clear { background: none; }
+.head0 { pointer-events: none; }
+.screen:not(.quiet) .head0 > * { pointer-events: auto; }
+.head0 .title { flex: 1; min-width: 0; text-shadow: 0 0 6px #000; }
+.head0 .title > p:first-of-type { margin-top: .35rem; font: 400 .72rem/1.4 var(--mono); letter-spacing: .03em; text-transform: uppercase; color: var(--tx); }
+.head0 p, .head0 .status { font-size: .9rem; }
+/* the strokes ahead lie over the timeline; when the controls go they stay, at the bottom edge (.stay), or go too */
+.stage { --lane: 0px; }
+.stage.laned { --lane: var(--tall); }
+@media (max-height: 560px), (max-width: 700px) { .stage.laned { --lane: min(64px, var(--tall)); } }
+.ahead { position: absolute; z-index: 1; left: 1.8rem; right: 1.8rem; bottom: calc(var(--foot) - 3rem - var(--lane)); height: var(--lane); transition: transform .2s cubic-bezier(.2, .7, .2, 1), opacity .15s; }
+.quiet .stage:not(.footed) .ahead { transform: translateY(calc(var(--foot) - 3rem - var(--lane) - .9rem)); }
+.quiet .ahead:not(.stay) { opacity: 0; pointer-events: none; }
+@container (max-height: 300px) { .ahead { display: none; } }
+/* over the video: it cannot be played, or the next one is about to */
+.box { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); width: min(30rem, calc(100% - 2rem)); display: grid; gap: .7rem; padding: 1.2rem 1.4rem; background: rgb(8 9 11 / .92); border: 1px solid var(--line-3); }
+.box h2 { font-size: 1.15rem; font-weight: 500; color: var(--tx-hi); overflow-wrap: anywhere; }
+.box p { color: var(--tx-mut); }
+.box .row { display: flex; gap: .6rem; margin-top: .3rem; }
+.box.next img { width: calc(100% + 2.8rem); margin: -1.2rem -1.4rem .2rem; aspect-ratio: 16 / 9; object-fit: cover; }
+.box.next { width: min(22rem, calc(100% - 2rem)); }
+.box i { height: 12px; background: var(--highlight); -webkit-mask: var(--tile) 0 0 / var(--tile-size); mask: var(--tile) 0 0 / var(--tile-size); animation: drain linear both; }
+@keyframes drain { from { clip-path: inset(0); } to { clip-path: inset(0 100% 0 0); } }
+.options { right: 1.8rem; bottom: calc(var(--foot) - 2.2rem); z-index: 2; width: min(22rem, calc(100% - 2rem)); max-height: calc(100% - var(--foot) + 1.4rem); overflow-y: auto; display: grid; gap: .35rem; padding: .8rem 1rem; background: rgb(8 9 11 / .96); border: 1px solid var(--line-2); }
+.opt { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.2rem; }
+.opt > :first-child { color: var(--tx-mut); white-space: nowrap; }
+.opt select { min-width: 0; max-width: 12rem; }
+.two { display: flex; gap: .4rem; }
+/* Motion: the curve, with the lane under it drawing the one picked */
+.curve { display: grid; gap: .5rem; padding: .2rem 0 .5rem; }
+.curve > span:first-child, .curve p { color: var(--tx-mut); }
+.curve .seg { display: grid; grid-template-columns: repeat(4, 1fr); }
+.curve button { padding: 0 .3rem; }
+.curve p { min-height: 2.7em; font-size: .9rem; line-height: 1.35; }
+/* played or paused: its glyph, for a moment */
+.blip { position: absolute; z-index: 1; left: 50%; top: 45%; display: grid; place-items: center; width: 6rem; height: 6rem; margin: -3rem 0 0 -3rem; color: var(--tx-hi); background: rgb(8 9 11 / .6); pointer-events: none; opacity: 0; animation: blip .42s ease-out; }
+@keyframes blip { 0% { opacity: 1; transform: scale(.82); } 40% { opacity: 1; } 100% { opacity: 0; transform: scale(1.12); } }
+.at0 { min-width: 4.6rem; text-align: center; color: var(--tx-hi); }
+/* what a key did, for a second */
+.flash { position: absolute; z-index: 2; left: 50%; top: 5.5rem; transform: translateX(-50%); max-width: calc(100% - 2rem); padding: .5rem .9rem; background: rgb(8 9 11 / .82); color: var(--tx-hi); font: 500 1rem/1.3 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.film::cue { background: rgb(0 0 0 / .65); color: #fff; font-family: var(--font); }
+.stage .foot { pointer-events: none; }
+.foot { inset: auto 0 0 0; padding: calc(3.6rem + var(--lane)) 1.8rem .9rem; background: linear-gradient(transparent, rgb(0 0 0 / .8) 55%); }
+.screen:not(.quiet) .stage .foot > * { pointer-events: auto; }
+button.skip:not(.bare) { position: absolute; right: 1.8rem; bottom: calc(var(--foot) - 2.2rem); z-index: 1; min-height: 2.8rem; }
+.foot .row { display: flex; align-items: center; gap: .9rem; margin-top: .6rem; }
+.foot .play { width: 3.2rem; height: 3.2rem; padding: 0; }
+.foot .time:hover { color: var(--tx); }
+.foot .time, .foot .n { font-family: var(--mono); font-size: .8rem; color: var(--tx-mut); white-space: nowrap; }
+.foot .time b { font-weight: 500; color: var(--tx-hi); }
+.foot .gap { flex: 1; }
+.foot .ends { display: flex; align-items: center; gap: .9rem; margin-left: auto; }
+.foot label { font-size: .9rem; color: var(--tx-mut); white-space: nowrap; }
+.foot select { field-sizing: content; max-width: 14rem; background-color: transparent; border-color: transparent; }
+@media (max-width: 700px) { .head0 { flex-wrap: wrap; justify-content: flex-end; } .head0 > :first-child { margin-right: auto; } .head0 .title { order: 1; flex: 1 0 100%; } .flash { top: 9.5rem; } .foot .word, .foot .n, .foot .x { display: none; } .foot { padding-inline: .8rem; } .foot .row { flex-wrap: wrap; gap: .3rem .7rem; } .ahead { left: .8rem; right: .8rem; } }
+
+.drop { position: absolute; inset: 0; display: grid; place-items: center; padding: 3rem 1rem; text-align: center; color: var(--tx-mut); }
+/* the player fades in as a card's frame grows into it (App.svelte grow); nothing animates once it plays */
+@media (prefers-reduced-motion: no-preference) { .screen { animation: screen-in .3s ease-out; } }
+@keyframes screen-in { from { opacity: 0; } }
+/* thin dark scrollbars */
+* { scrollbar-width: thin; scrollbar-color: var(--line-3) transparent; }
+.dragging .drop { border-color: var(--highlight); color: var(--tx-hi); }
+.dragging .lib-pane, .dragging .screen { outline: 2px dashed var(--highlight); outline-offset: -.5rem; }
+
+.card { background: var(--bg-card); border: 1px solid var(--line-1); padding: .6rem .8rem; }
+.readout { display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; font: 400 .72rem/1.5 var(--mono); text-transform: uppercase; color: var(--tx-mut); margin-top: .7rem; }
+.readout b { color: var(--tx-hi); font-weight: 500; }
+.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: .9rem 0 0; background: var(--line-1); border: 1px solid var(--line-1); }
+.stats div { padding: .5rem .6rem; background: var(--bg); }
+.stats dt { font: 400 .62rem/1.5 var(--mono); text-transform: uppercase; color: var(--tx-mut); }
+.stats dd { margin: 0; font: 500 1.05rem/1.3 var(--mono); color: var(--tx-hi); }
+.spots { display: flex; flex-wrap: wrap; gap: .4rem; }
+.readout .n { display: inline-block; min-width: 4ch; text-align: right; }
+
+/* a script is its motion: its speeds over the film, lit as far as it was played when it is the one that plays */
+.scripts { display: grid; gap: .35rem; margin-inline: -.6rem; }
+.script { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .8rem; padding: .55rem .6rem .5rem; }
+.script:hover { background: var(--bg-card); }
+.script[aria-pressed=true] { background: var(--bg-card); box-shadow: inset 2px 0 var(--highlight); }
+.script .t { color: var(--tx-hi); font-weight: 500; overflow-wrap: anywhere; }
+.script .by { grid-column: 1; }
+.script .by, .script .m { font: 400 .68rem/1.6 var(--mono); color: var(--tx-mut); }
+.script .m { text-transform: uppercase; }
+.script .m.ok { color: var(--reality); } .script .m.warn { color: var(--warn); }
+.script canvas { grid-column: 1 / -1; margin-top: .3rem; }
+.pick { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.pick label, .ctl label { color: var(--tx-mut); font-size: .85rem; }
+.pick select { flex: 1; min-width: 8rem; }
+.ctl { display: grid; grid-template-columns: minmax(5rem, 8rem) minmax(0, 1fr) 3.2rem; gap: .4rem .8rem; align-items: center; }
+.ctl > .num { text-align: right; }
+.ctl > input { justify-self: end; grid-column: 2 / -1; }
+.ctl > select { grid-column: 2 / -1; }
+.ctl .doc { grid-column: 1 / -1; color: var(--tx-ghost); font-size: .8rem; }
+.empty { color: var(--tx-mut); font-size: .9rem; }
+
+/* A finger needs about 44 px (2.75rem) to hit a control */
+@media (pointer: coarse) {
+  button:not(.bare), select, input[type=url], input[type=password], input[type=search] { min-height: 2.75rem; }
+  button.icon { width: 2.75rem; }
+  input[type=checkbox] { width: 3.4rem; height: 2.2rem; }
+}
+
+details { border-top: 1px solid var(--line-1); padding: .3rem 0; }
+details:first-of-type { border-top: 0; }
+summary { display: flex; align-items: center; gap: .8rem; min-height: 2.2rem; cursor: pointer; list-style: none; font: 500 .72rem/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--tx); }
+summary::before { content: '+'; width: 1ch; color: var(--highlight); }
+details[open] > summary::before { content: '\2212'; }
+summary:hover, details[open] > summary { color: var(--tx-hi); }
+summary > span { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--tx-mut); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .1rem .8rem; margin: .4rem 0; font-size: .9rem; }
+dt { color: var(--tx-mut); }
+dd { margin: 0; overflow-wrap: anywhere; }
+ul.m { margin: .3rem 0; padding-left: 1.1rem; font-size: .9rem; }
+ul.m li { overflow-wrap: anywhere; }
+.ok { color: var(--reality); }
+.bad { color: var(--bad); }
+.warn { color: var(--warn); }
+.dim { color: var(--tx-mut); }
+.side h3 { font-size: .75rem; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; margin-top: .4rem; }
+dt::first-letter { text-transform: uppercase; }
+/* said to a screen reader, not shown */
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.says { margin-top: .6rem; font-size: .88rem; line-height: 1.45; color: var(--tx-mut); }
+.says.warn { color: var(--warn); } .says.bad { color: var(--bad); }
+.side > .empty { padding: 1.2rem; }
+/* Settings' Animations off (lib/look.js) */
+.still *:not(.next i), .still *::before, .still *::after { transition: none !important; animation-duration: 1ms !important; }

@@ -1,0 +1,9 @@
+{
+ "name": "format must be \"paw\"",
+ "doc": {
+  "format": "funscript",
+  "version": 1,
+  "channels": {}
+ },
+ "error": "format: not \"paw\""
+}

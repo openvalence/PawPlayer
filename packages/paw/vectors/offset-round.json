@@ -1,0 +1,71 @@
+{
+ "name": "offset: the delta interpolated (-2.5 -> -2), then S x d / 1000 rounded half to even (-2.5 -> -2, 1.5 -> 2)",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     100
+    ],
+    [
+     5,
+     100
+    ],
+    [
+     10,
+     100
+    ],
+    [
+     20,
+     100
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "o",
+    "kind": "offset",
+    "strength": 0.5,
+    "keys": [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      -5
+     ],
+     [
+      20,
+      3
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     100
+    ],
+    [
+     5,
+     99
+    ],
+    [
+     10,
+     98
+    ],
+    [
+     20,
+     102
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "name": "offset deltas are integers -1000..1000",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "layers": [
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      0,
+      -1001
+     ]
+    ]
+   }
+  ]
+ },
+ "error": "offset not an integer -1000..1000 or null"
+}

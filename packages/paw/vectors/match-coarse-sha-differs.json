@@ -1,0 +1,61 @@
+{
+  "name": "match: both have sha256 and differ: equal sizes add nothing",
+  "op": "match",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ],
+      "sha256": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
+      "frames": 50,
+      "size": 10
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "video": {
+    "sha256": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+    "durationMs": 2000,
+    "fps": [
+      25,
+      1
+    ],
+    "frames": 50,
+    "size": 10
+  },
+  "expect": {
+    "match": "coarse",
+    "confidence": 0.7,
+    "offsetMs": 0,
+    "scale": 1,
+    "coverage": 1,
+    "gaps": []
+  }
+}

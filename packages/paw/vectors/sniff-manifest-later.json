@@ -1,0 +1,6 @@
+{
+  "name": "sniff: the manifest name must be the first entry, exactly",
+  "op": "sniff",
+  "hex": "504b03042d00000800000000210000000000ffffffffffffffff0c0014007061772e6a736f6e2e62616b",
+  "expect": null
+}

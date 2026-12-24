@@ -1,0 +1,17 @@
+{
+  "name": "manifest: a pawpack 2.x does not exist (2.0 is the .paw)",
+  "op": "manifest",
+  "manifest": {
+    "format": "pawpack",
+    "version": "2.0",
+    "files": [
+      {
+        "name": "clip.funscript",
+        "role": "script",
+        "size": 12,
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ]
+  },
+  "error": "version: pawpack 2.0 is newer than this reader"
+}

@@ -1,0 +1,67 @@
+{
+ "name": "variant at strength 0.5: blended at the union of both key times inside the span",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "v",
+    "kind": "variant",
+    "strength": 0.5,
+    "keys": [
+     [
+      500,
+      200
+     ],
+     [
+      1500,
+      800
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     350
+    ],
+    [
+     1000,
+     750
+    ],
+    [
+     1500,
+     650
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

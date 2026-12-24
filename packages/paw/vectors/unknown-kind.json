@@ -1,0 +1,105 @@
+{
+ "name": "an unknown kind is skipped and reported, also when disabled; unknown sections and keys are fine",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "x-extra": {
+   "any": [
+    1,
+    "two"
+   ]
+  },
+  "sections": [
+   {
+    "name": "afterglow",
+    "t0": 0,
+    "t1": 10,
+    "mood": "soft"
+   }
+  ],
+  "layers": [
+   {
+    "id": "o",
+    "kind": "orgasm@1",
+    "params": {
+     "depth": 3
+    }
+   },
+   {
+    "id": "v",
+    "kind": "variant",
+    "keys": [
+     [
+      1000,
+      400
+     ]
+    ],
+    "note": "kept"
+   },
+   {
+    "id": "q",
+    "kind": "wobble",
+    "enabled": false
+   }
+  ],
+  "controls": [
+   {
+    "id": "depth",
+    "type": "number",
+    "min": 0,
+    "max": 10,
+    "default": 3,
+    "binds": [
+     {
+      "layer": "o",
+      "param": "depth"
+     }
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     400
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": [
+   {
+    "id": "o",
+    "kind": "orgasm@1"
+   },
+   {
+    "id": "q",
+    "kind": "wobble"
+   }
+  ]
+ }
+}

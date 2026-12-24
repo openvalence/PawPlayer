@@ -1,0 +1,60 @@
+{
+ "name": "a loop joins with a plain splice when it starts and ends at one level",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     1000
+    ],
+    [
+     1000,
+     0
+    ]
+   ]
+  }
+ },
+ "remap": [
+  [
+   0,
+   1000
+  ],
+  [
+   0,
+   1000
+  ]
+ ],
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     1000
+    ],
+    [
+     1000,
+     0
+    ],
+    [
+     1500,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

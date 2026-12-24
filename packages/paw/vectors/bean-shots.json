@@ -1,0 +1,85 @@
+{
+  "name": "bean: a shots layer (a blank hash is allowed) is accepted",
+  "op": "bean",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 4000,
+      "fps": [
+        25,
+        1
+      ],
+      "shots": {
+        "hash": "dct64",
+        "cuts": [
+          0,
+          1200,
+          2600
+        ],
+        "h": [
+          [
+            "43b032307ebc079a",
+            "dde1507097501d97",
+            "b6b9606291b9dda1"
+          ],
+          [
+            "dc7994f330259ab3",
+            "e75b44d7b283315f",
+            "e7f7db5f80acd8cc"
+          ],
+          [
+            "0000000000000000",
+            "d76a0574f85d6269",
+            "875e008ad0b7a886"
+          ]
+        ]
+      }
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "expect": {
+    "channels": {
+      "stroke": [
+        [
+          0,
+          1000
+        ],
+        [
+          1000,
+          0
+        ],
+        [
+          2000,
+          1000
+        ]
+      ]
+    },
+    "skipped": [],
+    "dropped": []
+  }
+}

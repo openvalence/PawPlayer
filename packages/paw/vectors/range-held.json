@@ -1,0 +1,52 @@
+{
+ "name": "range keys held before the first and after the last",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1000
+    ],
+    [
+     3000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "r",
+    "kind": "range",
+    "keys": [
+     [
+      1000,
+      100,
+      200
+     ],
+     [
+      2000,
+      300,
+      400
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     200
+    ],
+    [
+     3000,
+     300
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

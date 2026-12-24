@@ -1,0 +1,258 @@
+// The player's screen in a headless browser over a made-up 90 s video (slow waves of colour) and script: the video fills the
+// window, plays when it opens, the controls go while it plays and come back, the timeline seeks, previews a frame and is
+// not redrawn while the video plays. Pictures go to e2e/.out/player-*.png. Muted.
+// Run: npm run build && node e2e/player.e2e.mjs
+import { launch } from './guard.mjs';
+import { preview } from 'vite';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { writeBean, parse } from '../src/vendor/paw.js';
+
+const out = (n) => fileURLToPath(new URL(`./.out/${n}`, import.meta.url));
+mkdirSync(out(''), { recursive: true });
+const film = out('Glasshouse, Night Shift.mp4'), LEN = 90000;
+// drawn small and scaled up, so it is soft and quick to make
+const U = '(0.5+0.5*sin(X/21+T/9+1.6*sin(Y/15+T/13)))', V = '(0.5+0.5*sin(Y/13-T/11+1.3*sin(X/24+T/17)))';
+const waves = `color=black:s=96x54:r=24:d=90,format=gbrp,geq=r='18+205*${U}*${V}+22*${V}':g='12+135*${U}*${V}*${V}+26*(1-${U})*${V}':b='44+95*(1-${V})*${U}+70*${V}',scale=960:540:flags=bicubic`;
+if (!existsSync(film)) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', waves, '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-b:v', '900k', '-g', '48', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', film]);
+// strokes whose length follows a slow wave, with a still part
+const strokes = (k, still) => { const K = []; for (let t = 0, up = false; t < LEN; up = !up) { K.push([Math.round(t), up ? 900 : 100]); const s = Math.sin((t / LEN) * Math.PI * k); t += t > still && t < still + 6000 ? 6000 : 230 + 900 * (1 - s * s); } return K; };
+const bean = (label, author, k, still) => writeBean({ label, author, fingerprint: { durationMs: LEN, fps: [24, 1] }, documents: [{ apply: 'replace', paw: parse(JSON.stringify({ format: 'paw', version: 1, durationMs: LEN, channels: { stroke: strokes(k, still) }, sections: [{ name: 'loop', t0: 12000, t1: 40000 }, { name: 'climax', t0: 70000, t1: 88000 }] })) }] });
+const files = [film, out('teaser.bean'), out('full.bean')]; // the last one named plays
+writeFileSync(files[2], bean('Full length', 'Ember Lane', 3, 45000));
+writeFileSync(files[1], bean('Slow start', 'Ember Lane', 1.3, 20000));
+
+const server = await preview({ preview: { port: 4184, strictPort: true, host: '127.0.0.1' } });
+const browser = await launch({ args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required'] });
+try {
+  const open = async (o = {}) => {
+    const p = await browser.newPage({ viewport: { width: 1600, height: 900 }, ...o });
+    p.errors = [];
+    p.on('pageerror', (e) => p.errors.push(e.message));
+    p.on('console', (m) => m.type() === 'error' && p.errors.push(m.text()));
+    // every cell drawn on a canvas, counted; for the film of the strokes ahead, how many times it was drawn
+    await p.addInitScript(() => { window.draws = window.films = 0; let last = -1; const f = CanvasRenderingContext2D.prototype.fillRect; CanvasRenderingContext2D.prototype.fillRect = function (...a) { if (this.canvas.closest?.('.reel')) { if (performance.now() - last > 50) window.films++; last = performance.now(); } else window.draws++; return f.apply(this, a); }; });
+    await p.goto('http://127.0.0.1:4184/');
+    await p.setInputFiles('[data-testid=file-input]', files);
+    await p.waitForFunction(() => document.querySelector('video.film')?.currentTime > 0.2, null, { timeout: 20000 });
+    return p;
+  };
+  const shot = (p, n) => p.screenshot({ path: out(`player-${n}.png`) });
+  const still = (p, s) => p.evaluate((x) => new Promise((ok) => { const v = document.querySelector('video.film'); v.pause(); v.onseeked = () => requestAnimationFrame(() => requestAnimationFrame(ok)); v.currentTime = x; }), s);
+  const quiet = (p) => p.evaluate(() => document.querySelector('main.screen').classList.contains('quiet'));
+
+  const p = await open();
+  const box = await p.locator('video.film').boundingBox();
+  assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 1600, 900], 'the video has the whole window');
+  assert.equal(await p.textContent('.head0 h1'), 'Glasshouse, Night Shift');
+  assert.equal(await p.textContent('.head0 .title p'), 'Ember Lane');
+  // it plays, nothing moves: the controls go, and the timeline draws nothing
+  await p.mouse.move(800, 300);
+  await p.waitForFunction(() => document.querySelector('main.screen').classList.contains('quiet'), null, { timeout: 5000 });
+  await p.waitForTimeout(300);
+  await shot(p, 'quiet');
+  await p.mouse.move(820, 320);
+  await p.waitForFunction(() => !document.querySelector('main.screen').classList.contains('quiet'));
+  await p.evaluate(() => { window.draws = window.films = 0; });
+  const t0 = await p.evaluate(() => Number(document.querySelector('[data-testid=head]').dataset.t));
+  await p.waitForTimeout(1000);
+  assert.ok(await p.evaluate(() => Number(document.querySelector('[data-testid=head]').dataset.t)) > t0 + 500, 'it plays');
+  assert.equal(await p.evaluate(() => window.draws), 0, 'no cell is drawn while the video plays');
+  assert.ok(await p.evaluate(() => window.films) <= 1, 'the strokes ahead slide, they are not drawn for each frame');
+  // on the controls they stay
+  const line = await p.locator('[data-testid=strip]').boundingBox();
+  await p.mouse.move(line.x + 300, line.y + 100);
+  await p.waitForTimeout(3000);
+  assert.equal(await quiet(p), false, 'the pointer rests on the controls');
+  // a click on the video pauses, and paused the controls stay
+  await p.mouse.click(700, 300);
+  assert.equal(await p.evaluate(() => document.querySelector('video.film').paused), true);
+  // the timeline: a click seeks, hovering shows the frame there
+  await p.mouse.click(line.x + line.width * 0.42, line.y + 20);
+  await p.waitForFunction(() => Math.abs(document.querySelector('video.film').currentTime - 37.8) < 0.2);
+  await p.mouse.move(line.x + line.width * 0.62, line.y + 20);
+  await p.waitForFunction(() => { const v = document.querySelector('.peek video'); return v?.classList.contains('seen') && !v.seeking && Math.abs(v.currentTime - 55.8) < 0.2; }, null, { timeout: 10000 });
+  assert.match(await p.textContent('[data-testid=peek] p'), /^0:55/);
+  await p.waitForTimeout(300);
+  await shot(p, 'hover');
+  await p.mouse.move(line.x + line.width * 0.8, line.y + 20);
+  assert.match(await p.textContent('[data-testid=peek] p'), /^1:12\s*climax/);
+  assert.ok(Math.abs(await p.evaluate(() => document.querySelector('video.film').currentTime) - 37.8) < 0.2, 'hovering does not seek');
+  // the strokes ahead: the dot is the script's position, a drag pulls the film along, a click goes there, the wheel shows more
+  const ahead = await p.locator('[data-testid=ahead]').boundingBox(), sec = () => p.evaluate(() => document.querySelector('video.film').currentTime), near = (s) => p.waitForFunction((x) => Math.abs(document.querySelector('video.film').currentTime - x) < 0.06, s, { timeout: 5000 });
+  await still(p, 30);
+  await p.mouse.move(ahead.x + 900, ahead.y + 40);
+  await p.mouse.down();
+  await p.mouse.move(ahead.x + 900 - ahead.width / 4, ahead.y + 40, { steps: 5 });
+  await p.mouse.up();
+  await near(32); // a quarter of 8 s
+  await p.mouse.click(ahead.x + ahead.width * 0.62, ahead.y + 40);
+  await near(36);
+  await p.mouse.wheel(0, 100);
+  await p.waitForSelector('[data-testid=ahead][data-span="12"]');
+  await p.mouse.wheel(0, -100);
+  await p.waitForSelector('[data-testid=ahead][data-span="8"]');
+  // moments: H marks and says so, J goes round them, H on one takes it away
+  await p.keyboard.press('h');
+  assert.equal(await p.textContent('[data-testid=said]'), 'Moment 1 marked');
+  await still(p, 60);
+  await p.keyboard.press('h');
+  assert.equal(await p.locator('[data-testid=moment]').count(), 2);
+  await shot(p, 'moments');
+  await p.keyboard.press('j');
+  assert.equal(await p.textContent('[data-testid=said]'), 'Moment 1 of 2');
+  await near(36);
+  await p.keyboard.press('j');
+  await near(60);
+  await p.keyboard.press('h');
+  assert.equal(await p.locator('[data-testid=moment]').count(), 1);
+  await p.waitForSelector('[data-testid=said]', { state: 'detached' });
+  // a digit goes that many tenths in, and says so; the wheel over the picture is the volume
+  await p.keyboard.press('5');
+  await near(45);
+  assert.equal(await p.textContent('[data-testid=said]'), '50%');
+  await p.mouse.move(800, 300);
+  await p.mouse.wheel(0, 120);
+  await p.waitForFunction(() => /Volume \d+%|Muted/.test(document.querySelector('[data-testid=said]')?.textContent));
+  // C copies the frame at the video's own size; the clipboard here is a stand-in, never this PC's
+  await p.evaluate(() => { navigator.clipboard.write = async ([item]) => { const b = await createImageBitmap(await item.getType('image/png')); window.copied = [b.width, b.height]; }; });
+  await p.keyboard.press('c');
+  await p.waitForFunction(() => window.copied);
+  assert.deepEqual(await p.evaluate(() => window.copied), await p.evaluate(() => { const v = document.querySelector('video.film'); return [v.videoWidth, v.videoHeight]; }));
+  // X goes to a fast part; the time shows what is left
+  await p.keyboard.press('x');
+  assert.equal(await p.textContent('[data-testid=said]'), 'Next fast part');
+  await p.click('[data-testid=time]');
+  assert.match(await p.textContent('[data-testid=time]'), /\/ −\d:\d\d/);
+  await p.click('[data-testid=time]');
+  // the picture's own menu: its commands with their keys, inside the window, gone on Esc
+  await p.mouse.click(1590, 200, { button: 'right' });
+  const pm = await p.locator('[data-testid=player-menu]').boundingBox();
+  assert.ok(pm.x >= 0 && pm.x + pm.width <= 1600 && pm.y + pm.height <= 900);
+  assert.match(await p.textContent('[data-testid=pm-loop]'), /Set loop start.*L/);
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('[data-testid=player-menu]', { state: 'detached' });
+  // this video's own script timing moves the script, not the video
+  await still(p, 37.8);
+  const posAt = () => p.evaluate(() => document.querySelector('[data-testid=marker]').dataset.pos);
+  const before = await posAt();
+  await p.click('[data-testid=motion-open]');
+  for (let i = 0; i < 5; i++) await p.click('[data-testid=shift-more]');
+  assert.equal(await p.textContent('[data-testid=shift]'), '+50 ms');
+  assert.notEqual(await posAt(), before);
+  await p.click('[data-testid=shift]');
+  assert.equal(await posAt(), before);
+  // the tube: at the script's place, dragged, kept
+  await p.check('[data-testid=sim-on]');
+  assert.ok(Math.abs(Number(await p.getAttribute('[data-testid=sim]', 'data-at')) - Number(before) / 1000) < 0.002);
+  const tube = await p.locator('[data-testid=sim]').boundingBox();
+  await p.mouse.move(tube.x + 10, tube.y + 50); await p.mouse.down(); await p.mouse.move(400, 250, { steps: 4 }); await p.mouse.up();
+  assert.ok((await p.locator('[data-testid=sim]').boundingBox()).x > 330);
+  assert.ok(await p.evaluate(() => JSON.parse(localStorage.getItem('pawplayer.prefs')).simAt.x) > 0.2);
+  await shot(p, 'tube');
+  await p.uncheck('[data-testid=sim-on]');
+  await p.click('[data-testid=motion-open]');
+  // W: watched, and not
+  await p.keyboard.press('w');
+  assert.equal(await p.textContent('[data-testid=said]'), 'Watched');
+  await p.keyboard.press('w');
+  assert.equal(await p.textContent('[data-testid=said]'), 'Not watched');
+  // a window taller than the picture: what lies clear of it stays when the controls hide, the rest goes
+  for (const [w, h, y, foot, head] of [[1280, 860, 0, 0, 0], [1000, 900, null, 1, 1], [1600, 900, 0, 0, 0]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.evaluate(() => document.querySelector('video.film').play());
+    await p.mouse.move(w / 2, 250); await p.mouse.move(w / 2 + 4, 250);
+    await p.waitForFunction(() => document.querySelector('main.screen').classList.contains('quiet'), null, { timeout: 5000 });
+    await p.waitForTimeout(300);
+    const s = await p.evaluate(() => { const o = (q) => Number(getComputedStyle(document.querySelector(q)).opacity), v = document.querySelector('video.film'), top = parseFloat(v.style.objectPosition.split(' ')[1]), film = top + (v.clientWidth * v.videoHeight) / v.videoWidth; return { top, foot: o('.foot'), head: o('.head0'), lane: document.querySelector('.ahead').getBoundingClientRect().top - film }; });
+    assert.deepEqual([s.foot, s.head], [foot, head], `${w}x${h}`);
+    if (y !== null) assert.equal(s.top, y, `${w}x${h}`);
+    if (h * 16 > w * 9 + 1600) assert.ok(s.lane >= -2, `${w}x${h}: the motion ahead lies under the picture (${s.lane})`);
+  }
+  // G: they go with the controls, or stay while those are hidden
+  const seen = () => p.evaluate(() => Number(getComputedStyle(document.querySelector('.ahead')).opacity));
+  const rest = async () => { await p.mouse.move(800, 300); await p.waitForFunction(() => document.querySelector('main.screen').classList.contains('quiet'), null, { timeout: 5000 }); await p.waitForTimeout(400); };
+  await p.evaluate(() => document.querySelector('video.film').play());
+  await rest();
+  assert.equal(await seen(), 1);
+  const low = await p.locator('[data-testid=ahead]').boundingBox();
+  assert.ok(low.y > ahead.y + 60 && low.y + low.height <= 900, 'at the bottom edge');
+  await p.keyboard.press('g');
+  assert.equal(await p.textContent('[data-testid=said]'), 'Motion ahead: with the controls');
+  await rest();
+  assert.equal(await seen(), 0);
+  await p.keyboard.press('g');
+  await still(p, 37.8);
+  // Motion, with no device: the curve between points is drawn as it is picked, and kept
+  const reel = () => p.evaluate(() => document.querySelector('.ahead canvas').toDataURL());
+  await p.click('[data-testid=motion-open]');
+  assert.equal(await p.getAttribute('[data-testid=interp-pchip]', 'aria-pressed'), 'true');
+  const drawn = new Set([await reel()]);
+  for (const k of ['makima', 'linear', 'step']) { await p.click(`[data-testid=interp-${k}]`); await p.waitForTimeout(60); drawn.add(await reel()); await shot(p, `motion-${k}`); }
+  assert.equal(drawn.size, 4, 'each curve is drawn');
+  assert.match(await p.textContent('[data-testid=interp-says]'), /^Waits at each point/);
+  assert.equal(await p.evaluate(() => JSON.parse(localStorage.getItem('pawplayer.device')).interp), 'step');
+  await p.selectOption('[data-testid=ahead-span]', '12');
+  await p.waitForSelector('[data-testid=ahead][data-span="12"]');
+  await p.selectOption('[data-testid=ahead-span]', '8');
+  await p.click('[data-testid=interp-pchip]');
+  await p.waitForTimeout(60);
+  await shot(p, 'motion');
+  await p.click('[data-testid=more]');
+  assert.equal(await p.locator('[data-testid=motion]').count(), 0, 'Options takes its place');
+  await p.keyboard.press('Escape');
+  assert.equal(await p.locator('[data-testid=options]').count(), 0);
+  // B: the other script, drawn anew
+  await p.keyboard.press('b');
+  assert.equal(await p.inputValue('[data-testid=script]'), 'teaser.bean');
+  await p.waitForTimeout(400);
+  assert.ok(await p.evaluate(() => window.draws) > 0);
+  // the controls' own values, both ways
+  await p.keyboard.press('ArrowDown');
+  assert.equal(await p.inputValue('[data-testid=volume]'), '0', 'muted reads as nothing');
+  await p.keyboard.press('m');
+  await p.waitForFunction(() => document.querySelector('[data-testid=volume]').value === '0.9', null, { timeout: 3000 }); // volumechange is an event of its own
+  await p.click('[data-testid=more]');
+  await p.selectOption('[data-testid=rate]', '1.5');
+  assert.equal(await p.evaluate(() => document.querySelector('video.film').playbackRate), 1.5);
+  await p.selectOption('[data-testid=rate]', '1');
+  await p.click('[data-testid=more]');
+  await p.keyboard.press('i');
+  await p.mouse.move(500, 300);
+  await p.waitForTimeout(200);
+  assert.ok((await p.locator('video.film').boundingBox()).width < 1300, 'the panel takes a column');
+  await shot(p, 'details');
+  await p.keyboard.press('f');
+  await p.waitForFunction(() => document.fullscreenElement?.matches('.app'));
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => !document.fullscreenElement);
+  assert.deepEqual(p.errors, []);
+  await p.close();
+
+  await Promise.all([['small', { viewport: { width: 900, height: 560 } }], ['phone', { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, hasTouch: true, isMobile: true }], ['150', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 }]].map(async ([n, o]) => {
+    const q = await open(o);
+    await still(q, 30);
+    await q.waitForTimeout(300);
+    await shot(q, n);
+    assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), `${n}: nothing runs off the window`);
+    if (n === 'phone') { // a tap hides the controls, another shows them; it never pauses
+      await q.evaluate(() => document.querySelector('video.film').play());
+      await q.touchscreen.tap(190, 300);
+      assert.equal(await quiet(q), true);
+      await q.touchscreen.tap(190, 300);
+      assert.equal(await quiet(q), false);
+      assert.equal(await q.evaluate(() => document.querySelector('video.film').paused), false);
+      await q.click('[data-testid=panel]');
+      await q.waitForTimeout(200);
+      await shot(q, 'phone-details');
+    }
+    assert.deepEqual(q.errors, []);
+    await q.context().close();
+  }));
+  console.log('player e2e ok');
+} finally {
+  await browser.close();
+  await new Promise((ok) => server.httpServer.close(ok));
+}

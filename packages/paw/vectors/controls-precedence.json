@@ -1,0 +1,166 @@
+{
+ "name": "defaults, then defaultPreset, then the chosen preset, then the player values; later controls win on one param; numbers clamped",
+ "controls": {
+  "on": false,
+  "s": 5
+ },
+ "preset": "p2",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "v",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      500
+     ],
+     [
+      2000,
+      500
+     ]
+    ]
+   },
+   {
+    "id": "w",
+    "channel": "twist",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      500
+     ],
+     [
+      2000,
+      500
+     ]
+    ]
+   }
+  ],
+  "controls": [
+   {
+    "id": "on",
+    "type": "bool",
+    "default": true,
+    "binds": [
+     {
+      "layer": "v",
+      "param": "enabled"
+     }
+    ]
+   },
+   {
+    "id": "s",
+    "type": "number",
+    "min": 0,
+    "max": 2,
+    "default": 0,
+    "binds": [
+     {
+      "layer": "w",
+      "param": "strength"
+     }
+    ]
+   },
+   {
+    "id": "late",
+    "type": "choice",
+    "options": [
+     "a",
+     "b"
+    ],
+    "default": "a",
+    "binds": [
+     {
+      "layer": "w",
+      "param": "strength",
+      "values": {
+       "b": 0.5
+      }
+     }
+    ]
+   }
+  ],
+  "presets": [
+   {
+    "id": "p1",
+    "values": {
+     "on": false,
+     "late": "b"
+    }
+   },
+   {
+    "id": "p2",
+    "values": {
+     "on": true
+    }
+   }
+  ],
+  "defaultPreset": "p1"
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     250
+    ],
+    [
+     1000,
+     750
+    ],
+    [
+     2000,
+     250
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

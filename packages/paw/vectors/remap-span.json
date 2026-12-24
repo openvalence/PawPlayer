@@ -1,0 +1,48 @@
+{
+ "name": "remap one span: the edges interpolated, keys inside moved to its start",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  }
+ },
+ "remap": [
+  [
+   500,
+   1500
+  ]
+ ],
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     500
+    ],
+    [
+     500,
+     1000
+    ],
+    [
+     1000,
+     500
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

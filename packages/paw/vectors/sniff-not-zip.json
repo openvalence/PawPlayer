@@ -1,0 +1,6 @@
+{
+  "name": "sniff: not a ZIP",
+  "op": "sniff",
+  "hex": "7b22666f726d6174223a22706177222c2276657273696f6e223a22322e30227d",
+  "expect": null
+}

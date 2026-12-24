@@ -1,0 +1,57 @@
+{
+  "name": "match: exact is tried first; the coarse fields do not matter then",
+  "op": "match",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ],
+      "sha256": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f"
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "video": {
+    "sha256": "1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f",
+    "durationMs": 9000,
+    "fps": [
+      30,
+      1
+    ]
+  },
+  "expect": {
+    "match": "exact",
+    "confidence": 1,
+    "offsetMs": 0,
+    "scale": 1,
+    "coverage": 1,
+    "gaps": []
+  }
+}

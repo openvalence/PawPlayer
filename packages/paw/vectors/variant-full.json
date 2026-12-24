@@ -1,0 +1,62 @@
+{
+ "name": "variant at strength 1: keys before t0, the variant, keys after t1",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "v",
+    "kind": "variant",
+    "keys": [
+     [
+      500,
+      200
+     ],
+     [
+      1500,
+      800
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     200
+    ],
+    [
+     1500,
+     800
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

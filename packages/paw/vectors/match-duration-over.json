@@ -1,0 +1,55 @@
+{
+  "name": "match: 101 ms apart is no match",
+  "op": "match",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "video": {
+    "durationMs": 2101,
+    "fps": [
+      25,
+      1
+    ]
+  },
+  "expect": {
+    "match": null,
+    "confidence": 0,
+    "offsetMs": 0,
+    "scale": 1,
+    "coverage": 0,
+    "gaps": []
+  }
+}

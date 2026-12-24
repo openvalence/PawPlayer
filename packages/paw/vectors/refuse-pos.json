@@ -1,0 +1,16 @@
+{
+ "name": "positions are integers 0..1000",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1001
+    ]
+   ]
+  }
+ },
+ "error": "position not an integer 0..1000"
+}

@@ -1,0 +1,6 @@
+{
+  "name": "sniff: a ZIP whose first entry is paw.json is a .paw",
+  "op": "sniff",
+  "hex": "504b03042d00000800000000210000000000ffffffffffffffff080014007061772e6a736f6e",
+  "expect": "paw"
+}

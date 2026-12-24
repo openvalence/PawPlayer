@@ -1,0 +1,17 @@
+{
+ "name": "a remap span has t0 < t1",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  }
+ },
+ "error": "remap[0]: t0 not before t1",
+ "remap": [
+  [
+   5,
+   5
+  ]
+ ]
+}

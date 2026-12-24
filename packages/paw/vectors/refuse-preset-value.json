@@ -1,0 +1,28 @@
+{
+ "name": "a preset value lies in its control range",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "controls": [
+   {
+    "id": "c",
+    "type": "number",
+    "min": 0,
+    "max": 1,
+    "default": 0
+   }
+  ],
+  "presets": [
+   {
+    "id": "p",
+    "values": {
+     "c": 2
+    }
+   }
+  ]
+ },
+ "error": "not a value of that control"
+}

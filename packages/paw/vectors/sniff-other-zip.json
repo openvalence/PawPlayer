@@ -1,0 +1,6 @@
+{
+  "name": "sniff: another ZIP is not a pack",
+  "op": "sniff",
+  "hex": "504b03042d00000800000000210000000000ffffffffffffffff080014006d696d6574797065",
+  "expect": null
+}

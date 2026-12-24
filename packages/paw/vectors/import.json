@@ -1,0 +1,73 @@
+{
+ "name": "funscript import: x10 half to even, times rounded half to even, negative / non-numeric dropped, clamped, later duplicate wins",
+ "op": "import",
+ "funscript": {
+  "version": "1.0",
+  "actions": [
+   {
+    "at": 0,
+    "pos": 0
+   },
+   {
+    "at": 100,
+    "pos": 100
+   },
+   {
+    "at": 50,
+    "pos": 33.25
+   },
+   {
+    "at": 150.5,
+    "pos": 50
+   },
+   {
+    "at": 149.5,
+    "pos": 10
+   },
+   {
+    "at": -5,
+    "pos": 3
+   },
+   {
+    "at": 100,
+    "pos": 40
+   },
+   {
+    "at": 200,
+    "pos": "x"
+   },
+   {
+    "at": 300,
+    "pos": 120
+   }
+  ]
+ },
+ "expect": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     50,
+     332
+    ],
+    [
+     100,
+     400
+    ],
+    [
+     150,
+     100
+    ],
+    [
+     300,
+     1000
+    ]
+   ]
+  }
+ }
+}

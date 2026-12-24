@@ -1,0 +1,66 @@
+{
+  "name": "bean: add puts a new axis beside a script the player already has",
+  "op": "bean",
+  "base": {
+    "stroke": [
+      [
+        0,
+        0
+      ]
+    ]
+  },
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": [
+      {
+        "apply": "add",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "roll": [
+              [
+                0,
+                500
+              ],
+              [
+                2000,
+                700
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "expect": {
+    "channels": {
+      "stroke": [
+        [
+          0,
+          0
+        ]
+      ],
+      "roll": [
+        [
+          0,
+          500
+        ],
+        [
+          2000,
+          700
+        ]
+      ]
+    },
+    "skipped": [],
+    "dropped": []
+  }
+}

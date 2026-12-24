@@ -1,0 +1,44 @@
+{
+  "name": "bean: a document's meta holds no title",
+  "op": "bean",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          },
+          "meta": {
+            "title": "x"
+          }
+        }
+      }
+    ]
+  },
+  "error": "documents[0].paw.meta.title: not a key a bean may hold"
+}

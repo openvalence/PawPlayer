@@ -1,0 +1,63 @@
+{
+ "name": "variant blend rounds half to even (0.5 -> 0, 2.5 -> 2, 1.5 -> 2)",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     10,
+     2
+    ],
+    [
+     20,
+     1
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "v",
+    "kind": "variant",
+    "strength": 0.5,
+    "keys": [
+     [
+      0,
+      1
+     ],
+     [
+      10,
+      3
+     ],
+     [
+      20,
+      2
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     10,
+     2
+    ],
+    [
+     20,
+     2
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

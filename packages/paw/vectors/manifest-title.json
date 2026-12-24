@@ -1,0 +1,29 @@
+{
+  "name": "manifest: a 2.1 .paw with its title",
+  "op": "manifest",
+  "manifest": {
+    "format": "paw",
+    "version": "2.1",
+    "title": "A title",
+    "created": "2026-12-03T12:00:00.000Z",
+    "files": [
+      {
+        "name": "clip.bean",
+        "role": "bean",
+        "size": 11,
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      {
+        "name": "clip.funscript",
+        "role": "script",
+        "size": 12,
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ]
+  },
+  "expect": {
+    "format": "paw",
+    "major": 2,
+    "manifest": "paw.json"
+  }
+}

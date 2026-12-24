@@ -1,0 +1,70 @@
+{
+ "name": "offset at strength 1: added at the union of delta and channel key times inside the span",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      500,
+      0
+     ],
+     [
+      1000,
+      -300
+     ],
+     [
+      1500,
+      0
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     500
+    ],
+    [
+     1000,
+     700
+    ],
+    [
+     1500,
+     500
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

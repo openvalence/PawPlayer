@@ -1,0 +1,31 @@
+[package]
+name = "paw-buttplug"
+version = "0.1.0"
+description = "The embedded Buttplug server for device playback, shared by Pawscript and PawPlayer"
+edition = "2021"
+license = "GPL-3.0-or-later"
+rust-version = "1.94"
+publish = false
+
+# Path deps on the owner's buttplug fork (OpenValence/ButtplugIO, branch `valence`) in the folder that holds this repo,
+# the crates Phosphor builds. In process only: no websocket transport, no listener.
+[dependencies]
+tauri = "2.13.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+futures = "0.3"
+buttplug_core = { git = "https://github.com/openvalence/ButtplugIO", rev = "35c8344f78fcddd82b2802708b65081a35d5eb87" }
+buttplug_server = { git = "https://github.com/openvalence/ButtplugIO", rev = "35c8344f78fcddd82b2802708b65081a35d5eb87" }
+buttplug_server_device_config = { git = "https://github.com/openvalence/ButtplugIO", rev = "35c8344f78fcddd82b2802708b65081a35d5eb87" }
+buttplug_server_hwmgr_btleplug = { git = "https://github.com/openvalence/ButtplugIO", rev = "35c8344f78fcddd82b2802708b65081a35d5eb87" }
+buttplug_server_hwmgr_serial = { git = "https://github.com/openvalence/ButtplugIO", rev = "35c8344f78fcddd82b2802708b65081a35d5eb87" }
+buttplug_server_hwmgr_hid = { git = "https://github.com/openvalence/ButtplugIO", rev = "35c8344f78fcddd82b2802708b65081a35d5eb87" }
+
+# The tests drive a fake stroker through the fork's own test device (buttplug_tests/tests/util, included by path);
+# these are what it needs.
+[dev-dependencies]
+tokio = { version = "1", features = ["sync", "time"] }
+async-trait = "0.1"
+dashmap = "6"
+log = "0.4"
+tracing = "0.1"

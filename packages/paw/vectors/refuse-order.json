@@ -1,0 +1,20 @@
+{
+ "name": "keyframe times strictly increasing",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     5
+    ]
+   ]
+  }
+ },
+ "error": "channels.stroke[1]: time not after"
+}

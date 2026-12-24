@@ -1,0 +1,49 @@
+{
+ "name": "shift with no span moves every key",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "s",
+    "kind": "shift",
+    "ms": 100
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     100,
+     0
+    ],
+    [
+     1100,
+     1000
+    ],
+    [
+     2100,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

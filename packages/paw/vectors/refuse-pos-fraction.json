@@ -1,0 +1,16 @@
+{
+ "name": "a fractional position is refused",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1.5
+    ]
+   ]
+  }
+ },
+ "error": "position not an integer 0..1000"
+}

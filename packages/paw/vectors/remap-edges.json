@@ -1,0 +1,74 @@
+{
+ "name": "remap past the channel holds, empty list empties, an empty channel stays empty, edges round half to even",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ]
+   ],
+   "twist": [],
+   "roll": [
+    [
+     0,
+     0
+    ],
+    [
+     3,
+     1
+    ]
+   ]
+  }
+ },
+ "remap": [
+  [
+   2000,
+   3000
+  ],
+  [
+   1,
+   2
+  ]
+ ],
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1000
+    ],
+    [
+     1000,
+     1
+    ],
+    [
+     1001,
+     2
+    ]
+   ],
+   "twist": [],
+   "roll": [
+    [
+     0,
+     1
+    ],
+    [
+     1000,
+     0
+    ],
+    [
+     1001,
+     1
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

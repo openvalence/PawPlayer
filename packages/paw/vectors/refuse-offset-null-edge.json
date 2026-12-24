@@ -1,0 +1,27 @@
+{
+ "name": "an offset does not start or end on a null key",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "layers": [
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      0,
+      null
+     ],
+     [
+      10,
+      0
+     ]
+    ]
+   }
+  ]
+ },
+ "error": "the first and last offset keys are not null"
+}

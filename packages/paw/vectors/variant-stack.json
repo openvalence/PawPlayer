@@ -1,0 +1,193 @@
+{
+ "name": "overlapping variants stack in document order: the later wins at strength 1, blends with the result at 0.5",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ],
+   "roll": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "a1",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      100
+     ],
+     [
+      2000,
+      100
+     ]
+    ]
+   },
+   {
+    "id": "a2",
+    "kind": "variant",
+    "keys": [
+     [
+      500,
+      900
+     ],
+     [
+      1500,
+      900
+     ]
+    ]
+   },
+   {
+    "id": "b1",
+    "channel": "twist",
+    "kind": "variant",
+    "keys": [
+     [
+      500,
+      900
+     ],
+     [
+      1500,
+      900
+     ]
+    ]
+   },
+   {
+    "id": "b2",
+    "channel": "twist",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      100
+     ],
+     [
+      2000,
+      100
+     ]
+    ]
+   },
+   {
+    "id": "c1",
+    "channel": "roll",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      100
+     ],
+     [
+      2000,
+      100
+     ]
+    ]
+   },
+   {
+    "id": "c2",
+    "channel": "roll",
+    "kind": "variant",
+    "strength": 0.5,
+    "keys": [
+     [
+      500,
+      900
+     ],
+     [
+      1500,
+      900
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     100
+    ],
+    [
+     500,
+     900
+    ],
+    [
+     1500,
+     900
+    ],
+    [
+     2000,
+     100
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     100
+    ],
+    [
+     2000,
+     100
+    ]
+   ],
+   "roll": [
+    [
+     0,
+     100
+    ],
+    [
+     500,
+     500
+    ],
+    [
+     1500,
+     500
+    ],
+    [
+     2000,
+     100
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

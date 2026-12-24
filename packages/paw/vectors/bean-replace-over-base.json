@@ -1,0 +1,80 @@
+{
+  "name": "bean: replace takes the place of the base channel of that name, keeps the others",
+  "op": "bean",
+  "base": {
+    "stroke": [
+      [
+        0,
+        0
+      ]
+    ],
+    "roll": [
+      [
+        0,
+        100
+      ]
+    ]
+  },
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "expect": {
+    "channels": {
+      "stroke": [
+        [
+          0,
+          1000
+        ],
+        [
+          1000,
+          0
+        ],
+        [
+          2000,
+          1000
+        ]
+      ],
+      "roll": [
+        [
+          0,
+          100
+        ]
+      ]
+    },
+    "skipped": [],
+    "dropped": []
+  }
+}

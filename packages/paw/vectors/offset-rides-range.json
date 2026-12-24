@@ -1,0 +1,99 @@
+{
+ "name": "an offset rides on the range at the strength the player set",
+ "controls": {
+  "range": 0.5
+ },
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "r",
+    "kind": "range",
+    "keys": [
+     [
+      0,
+      0,
+      500
+     ]
+    ]
+   },
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      500,
+      0
+     ],
+     [
+      1000,
+      -100
+     ],
+     [
+      1500,
+      0
+     ]
+    ]
+   }
+  ],
+  "controls": [
+   {
+    "id": "range",
+    "type": "number",
+    "min": 0,
+    "max": 1,
+    "default": 1,
+    "binds": [
+     {
+      "layer": "r",
+      "param": "strength"
+     }
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     375
+    ],
+    [
+     1000,
+     650
+    ],
+    [
+     1500,
+     375
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

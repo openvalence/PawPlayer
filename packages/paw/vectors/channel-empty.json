@@ -1,0 +1,76 @@
+{
+ "name": "an empty channel stays empty through every kind; the other channel is untouched",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [],
+   "twist": [
+    [
+     0,
+     500
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "v",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      100
+     ]
+    ]
+   },
+   {
+    "id": "r",
+    "kind": "range",
+    "keys": [
+     [
+      0,
+      0,
+      500
+     ]
+    ]
+   },
+   {
+    "id": "s",
+    "kind": "shift",
+    "ms": 10
+   },
+   {
+    "id": "h",
+    "kind": "hold",
+    "t0": 0,
+    "t1": 10
+   },
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      0,
+      0
+     ],
+     [
+      10,
+      100
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [],
+   "twist": [
+    [
+     0,
+     500
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

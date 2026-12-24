@@ -1,0 +1,8 @@
+{
+  "name": "paw-device",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Device playback shared by Pawscript and PawPlayer: profiles, the PCHIP feed, the command scheduler, the bridge's calls and (buttplug/) the embedded Buttplug server crate",
+  "exports": { "./*": "./*" }
+}

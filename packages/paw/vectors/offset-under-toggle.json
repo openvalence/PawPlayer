@@ -1,0 +1,100 @@
+{
+ "name": "the variant under an offset turned off: the offset rides on what is left, no trace of the variant",
+ "controls": {
+  "v": false
+ },
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "v",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      200
+     ],
+     [
+      2000,
+      200
+     ]
+    ]
+   },
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      500,
+      0
+     ],
+     [
+      1000,
+      -50
+     ],
+     [
+      1500,
+      0
+     ]
+    ]
+   }
+  ],
+  "controls": [
+   {
+    "id": "v",
+    "type": "bool",
+    "default": true,
+    "binds": [
+     {
+      "layer": "v",
+      "param": "enabled"
+     }
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     500
+    ],
+    [
+     1000,
+     950
+    ],
+    [
+     1500,
+     500
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

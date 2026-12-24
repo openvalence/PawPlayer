@@ -1,0 +1,17 @@
+{
+  "name": "bean: at least one document",
+  "op": "bean",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": []
+  },
+  "error": "documents: not a list of 1..8"
+}

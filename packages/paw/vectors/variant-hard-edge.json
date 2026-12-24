@@ -1,0 +1,58 @@
+{
+ "name": "variant edges are hard: linear from the neighboring keys",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     2000,
+     1000
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "v",
+    "kind": "variant",
+    "keys": [
+     [
+      500,
+      900
+     ],
+     [
+      600,
+      900
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     900
+    ],
+    [
+     600,
+     900
+    ],
+    [
+     2000,
+     1000
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

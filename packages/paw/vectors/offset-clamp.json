@@ -1,0 +1,50 @@
+{
+ "name": "offset: clamped once to 0..1000",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     950
+    ],
+    [
+     10,
+     50
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      0,
+      100
+     ],
+     [
+      10,
+      -100
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1000
+    ],
+    [
+     10,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

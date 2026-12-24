@@ -1,0 +1,47 @@
+{
+ "name": "range m rounded half to even (0.5 -> 0, 1.5 -> 2)",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1
+    ],
+    [
+     10,
+     3
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "r",
+    "kind": "range",
+    "keys": [
+     [
+      0,
+      0,
+      500
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     10,
+     2
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

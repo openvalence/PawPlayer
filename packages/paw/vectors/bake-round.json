@@ -1,0 +1,79 @@
+{
+ "name": "bake: pos / 10 rounded half to even",
+ "op": "bake",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     5
+    ],
+    [
+     2,
+     15
+    ],
+    [
+     3,
+     25
+    ],
+    [
+     4,
+     1000
+    ],
+    [
+     5,
+     994
+    ],
+    [
+     6,
+     995
+    ]
+   ]
+  }
+ },
+ "expect": {
+  "funscripts": {
+   "stroke": {
+    "version": "1.0",
+    "inverted": false,
+    "range": 100,
+    "actions": [
+     {
+      "at": 0,
+      "pos": 0
+     },
+     {
+      "at": 1,
+      "pos": 0
+     },
+     {
+      "at": 2,
+      "pos": 2
+     },
+     {
+      "at": 3,
+      "pos": 2
+     },
+     {
+      "at": 4,
+      "pos": 100
+     },
+     {
+      "at": 5,
+      "pos": 99
+     },
+     {
+      "at": 6,
+      "pos": 100
+     }
+    ]
+   }
+  }
+ }
+}

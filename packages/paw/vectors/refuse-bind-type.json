@@ -1,0 +1,36 @@
+{
+ "name": "a bool control binds only enabled",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "layers": [
+   {
+    "id": "a",
+    "kind": "variant",
+    "keys": [
+     [
+      0,
+      0
+     ]
+    ]
+   }
+  ],
+  "controls": [
+   {
+    "id": "c",
+    "type": "bool",
+    "default": true,
+    "binds": [
+     {
+      "layer": "a",
+      "param": "strength"
+     }
+    ]
+   }
+  ]
+ },
+ "error": "binds only \"enabled\""
+}

@@ -1,0 +1,74 @@
+{
+ "name": "offset null keys drop the channel key there (and do nothing where it has none); the delta interpolates over the other keys",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     500,
+     500
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "o",
+    "kind": "offset",
+    "keys": [
+     [
+      0,
+      0
+     ],
+     [
+      500,
+      null
+     ],
+     [
+      700,
+      null
+     ],
+     [
+      1000,
+      -100
+     ],
+     [
+      2000,
+      0
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     900
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

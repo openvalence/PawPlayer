@@ -1,0 +1,60 @@
+{
+ "name": "range: each key mapped by the envelope at its own time, no key added",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     500
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "r",
+    "kind": "range",
+    "keys": [
+     [
+      0,
+      200,
+      800
+     ],
+     [
+      2000,
+      0,
+      1000
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     200
+    ],
+    [
+     1000,
+     900
+    ],
+    [
+     2000,
+     500
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

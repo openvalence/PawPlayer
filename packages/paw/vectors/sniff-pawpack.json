@@ -1,0 +1,6 @@
+{
+  "name": "sniff: first entry pawpack.json is a .pawpack 1.x",
+  "op": "sniff",
+  "hex": "504b03042d00000800000000210000000000ffffffffffffffff0c0014007061777061636b2e6a736f6e",
+  "expect": "pawpack"
+}

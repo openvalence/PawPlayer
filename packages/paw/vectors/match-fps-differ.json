@@ -1,0 +1,55 @@
+{
+  "name": "match: 30 is not 30000/1001",
+  "op": "match",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        30000,
+        1001
+      ]
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "video": {
+    "durationMs": 2000,
+    "fps": [
+      30,
+      1
+    ]
+  },
+  "expect": {
+    "match": null,
+    "confidence": 0,
+    "offsetMs": 0,
+    "scale": 1,
+    "coverage": 0,
+    "gaps": []
+  }
+}

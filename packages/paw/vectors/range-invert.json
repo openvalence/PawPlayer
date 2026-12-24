@@ -1,0 +1,55 @@
+{
+ "name": "range lo > hi inverts",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "r",
+    "kind": "range",
+    "keys": [
+     [
+      0,
+      1000,
+      0
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1000
+    ],
+    [
+     1000,
+     0
+    ],
+    [
+     2000,
+     1000
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

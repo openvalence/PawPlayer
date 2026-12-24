@@ -1,0 +1,14 @@
+{
+ "name": "a player value for a control the document does not have is refused",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  }
+ },
+ "error": "no control \"x\"",
+ "controls": {
+  "x": true
+ }
+}

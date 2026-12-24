@@ -1,0 +1,230 @@
+{
+ "name": "bake the spec example at the preset \"gentle\"",
+ "op": "bake",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "durationMs": 4000,
+  "meta": {
+   "title": "Example",
+   "tool": "by hand"
+  },
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1000
+    ],
+    [
+     500,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     1500,
+     0
+    ],
+    [
+     2000,
+     1000
+    ],
+    [
+     2500,
+     0
+    ],
+    [
+     3000,
+     1000
+    ],
+    [
+     3500,
+     0
+    ],
+    [
+     4000,
+     1000
+    ]
+   ]
+  },
+  "sections": [
+   {
+    "name": "intro",
+    "t0": 0,
+    "t1": 1000
+   },
+   {
+    "name": "loop",
+    "t0": 1000,
+    "t1": 3000
+   },
+   {
+    "name": "climax",
+    "t0": 3000,
+    "t1": 4000
+   }
+  ],
+  "layers": [
+   {
+    "id": "autorange",
+    "kind": "range",
+    "keys": [
+     [
+      0,
+      150,
+      875
+     ]
+    ]
+   },
+   {
+    "id": "spurt",
+    "kind": "offset",
+    "label": "Spurt",
+    "keys": [
+     [
+      3000,
+      0
+     ],
+     [
+      3250,
+      -412
+     ],
+     [
+      3400,
+      405
+     ],
+     [
+      3500,
+      0
+     ],
+     [
+      3750,
+      -12
+     ],
+     [
+      4000,
+      0
+     ]
+    ]
+   },
+   {
+    "id": "latency",
+    "kind": "shift",
+    "ms": 0
+   }
+  ],
+  "controls": [
+   {
+    "id": "range",
+    "type": "number",
+    "label": "Autorange",
+    "min": 0,
+    "max": 1,
+    "default": 1,
+    "binds": [
+     {
+      "layer": "autorange",
+      "param": "strength"
+     }
+    ]
+   },
+   {
+    "id": "spurt",
+    "type": "bool",
+    "label": "Spurt",
+    "default": true,
+    "binds": [
+     {
+      "layer": "spurt",
+      "param": "enabled"
+     }
+    ]
+   },
+   {
+    "id": "timing",
+    "type": "choice",
+    "options": [
+     "on time",
+     "late"
+    ],
+    "default": "on time",
+    "binds": [
+     {
+      "layer": "latency",
+      "param": "ms",
+      "values": {
+       "on time": 0,
+       "late": 40
+      }
+     }
+    ]
+   }
+  ],
+  "presets": [
+   {
+    "id": "made",
+    "label": "As made",
+    "values": {}
+   },
+   {
+    "id": "gentle",
+    "label": "Gentle",
+    "values": {
+     "range": 0.5,
+     "spurt": false
+    }
+   }
+  ],
+  "defaultPreset": "made"
+ },
+ "preset": "gentle",
+ "expect": {
+  "funscripts": {
+   "stroke": {
+    "version": "1.0",
+    "inverted": false,
+    "range": 100,
+    "actions": [
+     {
+      "at": 0,
+      "pos": 94
+     },
+     {
+      "at": 500,
+      "pos": 8
+     },
+     {
+      "at": 1000,
+      "pos": 94
+     },
+     {
+      "at": 1500,
+      "pos": 8
+     },
+     {
+      "at": 2000,
+      "pos": 94
+     },
+     {
+      "at": 2500,
+      "pos": 8
+     },
+     {
+      "at": 3000,
+      "pos": 94
+     },
+     {
+      "at": 3500,
+      "pos": 8
+     },
+     {
+      "at": 4000,
+      "pos": 94
+     }
+    ]
+   }
+  }
+ }
+}

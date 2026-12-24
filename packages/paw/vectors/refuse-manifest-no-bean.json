@@ -1,0 +1,24 @@
+{
+  "name": "manifest: a .paw has a bean",
+  "op": "manifest",
+  "manifest": {
+    "format": "paw",
+    "version": "2.0",
+    "created": "2026-12-03T12:00:00.000Z",
+    "files": [
+      {
+        "name": "clip.mp4",
+        "role": "video",
+        "size": 10,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "name": "clip.funscript",
+        "role": "script",
+        "size": 12,
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    ]
+  },
+  "error": "files: no bean"
+}

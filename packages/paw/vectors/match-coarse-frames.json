@@ -1,0 +1,59 @@
+{
+  "name": "match: coarse with frame counts compared, sizes differ: 0.7",
+  "op": "match",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ],
+      "frames": 50,
+      "size": 1234
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "video": {
+    "durationMs": 2040,
+    "fps": [
+      25,
+      1
+    ],
+    "frames": 51,
+    "size": 999
+  },
+  "expect": {
+    "match": "coarse",
+    "confidence": 0.7,
+    "offsetMs": 0,
+    "scale": 1,
+    "coverage": 1,
+    "gaps": []
+  }
+}

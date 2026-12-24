@@ -1,0 +1,71 @@
+{
+ "name": "shift earlier: keys before 0 removed, one added at 0 with the shifted value there",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     0
+    ],
+    [
+     100,
+     1000
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "s",
+    "kind": "shift",
+    "ms": -500
+   },
+   {
+    "id": "t",
+    "channel": "twist",
+    "kind": "shift",
+    "ms": -200
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     500
+    ],
+    [
+     500,
+     1000
+    ],
+    [
+     1500,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     1000
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

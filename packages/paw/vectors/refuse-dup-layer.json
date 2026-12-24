@@ -1,0 +1,25 @@
+{
+ "name": "layer ids are unique",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "layers": [
+   {
+    "id": "a",
+    "kind": "hold",
+    "t0": 0,
+    "t1": 1
+   },
+   {
+    "id": "a",
+    "kind": "hold",
+    "t0": 0,
+    "t1": 1
+   }
+  ]
+ },
+ "error": "used twice"
+}

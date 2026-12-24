@@ -1,0 +1,30 @@
+{
+ "name": "an empty remap list gives empty channels",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  }
+ },
+ "remap": [],
+ "expect": {
+  "channels": {
+   "stroke": []
+  },
+  "skipped": []
+ }
+}

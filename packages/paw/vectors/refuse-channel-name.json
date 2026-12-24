@@ -1,0 +1,11 @@
+{
+ "name": "channel names are lowercase",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "Stroke": []
+  }
+ },
+ "error": "not a channel name"
+}

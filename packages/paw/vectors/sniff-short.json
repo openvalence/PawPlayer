@@ -1,0 +1,6 @@
+{
+  "name": "sniff: cut off inside the name",
+  "op": "sniff",
+  "hex": "504b03042d00000800000000210000000000ffffffffffffffff080014007061772e",
+  "expect": null
+}

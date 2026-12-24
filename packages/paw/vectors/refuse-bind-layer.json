@@ -1,0 +1,24 @@
+{
+ "name": "a bind names a layer of the document",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "controls": [
+   {
+    "id": "c",
+    "type": "bool",
+    "default": true,
+    "binds": [
+     {
+      "layer": "nope",
+      "param": "enabled"
+     }
+    ]
+   }
+  ]
+ },
+ "error": "not a layer id"
+}

@@ -1,0 +1,21 @@
+{
+  "name": "manifest: a .pawpack 1.x opens: no bean, no script needed",
+  "op": "manifest",
+  "manifest": {
+    "format": "pawpack",
+    "version": "1.0",
+    "files": [
+      {
+        "name": "clip.pawproj",
+        "role": "project",
+        "size": 13,
+        "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+      }
+    ]
+  },
+  "expect": {
+    "format": "pawpack",
+    "major": 1,
+    "manifest": "pawpack.json"
+  }
+}

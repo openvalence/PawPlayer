@@ -1,0 +1,19 @@
+{
+ "name": "a shift has both t0 and t1 or neither",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": []
+  },
+  "layers": [
+   {
+    "id": "s",
+    "kind": "shift",
+    "ms": 5,
+    "t0": 0
+   }
+  ]
+ },
+ "error": "t0 and t1 go together"
+}

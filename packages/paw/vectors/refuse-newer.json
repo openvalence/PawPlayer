@@ -1,0 +1,11 @@
+{
+ "name": "a newer version is refused",
+ "doc": {
+  "format": "paw",
+  "version": 2,
+  "channels": {
+   "stroke": []
+  }
+ },
+ "error": "newer than this reader"
+}

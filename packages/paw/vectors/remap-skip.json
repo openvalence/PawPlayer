@@ -1,0 +1,52 @@
+{
+ "name": "a skip: the later span starts at the join, the earlier span end value is not written",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  }
+ },
+ "remap": [
+  [
+   0,
+   1000
+  ],
+  [
+   1500,
+   2000
+  ]
+ ],
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     500
+    ],
+    [
+     1500,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

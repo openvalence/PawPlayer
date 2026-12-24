@@ -1,0 +1,56 @@
+{
+  "name": "match: duration and fps only: 0.5",
+  "op": "match",
+  "bean": {
+    "format": "bean",
+    "version": 1,
+    "fingerprint": {
+      "durationMs": 2000,
+      "fps": [
+        25,
+        1
+      ]
+    },
+    "documents": [
+      {
+        "apply": "replace",
+        "paw": {
+          "format": "paw",
+          "version": 1,
+          "channels": {
+            "stroke": [
+              [
+                0,
+                1000
+              ],
+              [
+                1000,
+                0
+              ],
+              [
+                2000,
+                1000
+              ]
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "video": {
+    "durationMs": 1950,
+    "fps": [
+      25,
+      1
+    ],
+    "frames": 49
+  },
+  "expect": {
+    "match": "coarse",
+    "confidence": 0.5,
+    "offsetMs": 0,
+    "scale": 1,
+    "coverage": 1,
+    "gaps": []
+  }
+}

@@ -1,0 +1,73 @@
+{
+ "name": "range at strength 0.5 rounds half to even (937.5 -> 938, 812.5 -> 812)",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     1000
+    ],
+    [
+     10,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     1000
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "a",
+    "kind": "range",
+    "strength": 0.5,
+    "keys": [
+     [
+      0,
+      0,
+      875
+     ]
+    ]
+   },
+   {
+    "id": "b",
+    "channel": "twist",
+    "kind": "range",
+    "strength": 0.5,
+    "keys": [
+     [
+      0,
+      0,
+      625
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     938
+    ],
+    [
+     10,
+     0
+    ]
+   ],
+   "twist": [
+    [
+     0,
+     812
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}

@@ -1,0 +1,74 @@
+{
+ "name": "variant at strength 0.0004 (S = 0) and a disabled variant change nothing",
+ "doc": {
+  "format": "paw",
+  "version": 1,
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "layers": [
+   {
+    "id": "a",
+    "kind": "variant",
+    "strength": 0.0004,
+    "keys": [
+     [
+      0,
+      500
+     ],
+     [
+      2000,
+      500
+     ]
+    ]
+   },
+   {
+    "id": "b",
+    "kind": "variant",
+    "enabled": false,
+    "keys": [
+     [
+      0,
+      500
+     ],
+     [
+      2000,
+      500
+     ]
+    ]
+   }
+  ]
+ },
+ "expect": {
+  "channels": {
+   "stroke": [
+    [
+     0,
+     0
+    ],
+    [
+     1000,
+     1000
+    ],
+    [
+     2000,
+     0
+    ]
+   ]
+  },
+  "skipped": []
+ }
+}
