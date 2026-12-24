@@ -11,7 +11,7 @@ const out = (n) => fileURLToPath(new URL(`./.out/${n}`, import.meta.url));
 const { film, script, subs } = tracksFixture();
 const files = [film, script, subs];
 
-const server = await preview({ preview: { port: 4187, strictPort: true, host: '127.0.0.1' } });
+const server = await preview({ preview: { port: 0, host: '127.0.0.1' } });
 const browser = await launch({ args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required', '--enable-blink-features=AudioVideoTracks'] });
 try {
   const p = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -21,7 +21,7 @@ try {
   const $ = (id) => `[data-testid=${id}]`;
   const video = (f) => p.evaluate(`((v) => ${f})(document.querySelector('video.film'))`);
   const open = async () => {
-    await p.goto('http://127.0.0.1:4187/');
+    await p.goto(server.resolvedUrls.local[0]);
     await p.setInputFiles($('file-input'), files);
     await p.waitForFunction(() => document.querySelector('video.film')?.currentTime > 0.2, null, { timeout: 20000 });
     await video('v.pause()');
@@ -69,7 +69,8 @@ try {
   await video('v.play()');
   await p.click($('key-next'));
   await p.keyboard.press('Shift+Escape');
-  await p.waitForFunction(() => document.querySelector('video.film').paused);
+  await p.waitForFunction(() => document.querySelector('video.film').paused, null, { timeout: 1000 });
+  assert.equal(await video('v.ended'), false);
   if (!(await p.isVisible($('settings')))) await p.keyboard.press('Control+,');
   // a theme, a background and speed colors act at once, everywhere; Reset puts the part back
   const token = (k) => p.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), k), was = [await token('--highlight'), await token('--bg'), await drawn()];
@@ -85,9 +86,38 @@ try {
   // a button for the bar, and finding a command
   await p.click($('set-bar-loop'));
   assert.equal(await p.locator($('bar-loop')).count(), 1);
-  await p.fill($('keys-find'), 'subtit');
-  assert.equal(await p.locator('.keys button').count(), 1);
-  await p.fill($('keys-find'), '');
+  const found = () => p.$$eval(`${$('settings')} .row, ${$('settings')} .found`, (l) => l.filter((x) => x.checkVisibility()).map((x) => x.textContent.trim().replace(/\s+/g, ' ')));
+  await p.fill($('set-find'), 'glow');
+  assert.deepEqual((await found()).length, 1);
+  await p.fill($('set-find'), 'subtit');
+  assert.deepEqual((await found()).length, 4, 'the bar, and three commands');
+  await p.fill($('set-find'), 'h');
+  assert.match((await found()).join(), /^Mark this moment, or remove the mark/, 'a key finds its command');
+  await p.fill($('set-find'), 'zzz');
+  assert.match(await p.textContent($('settings')), /No setting matches/);
+  await p.keyboard.press('Escape'); // the search first, then Settings
+  assert.equal(await p.inputValue($('set-find')), '');
+  assert.ok(await p.isVisible($('settings')));
+  // a gamepad button is given another command, and goes back to its own
+  await p.selectOption($('pad-l3'), 'mark');
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('pawplayer.prefs')).pad), { l3: 'mark' });
+  await p.selectOption($('pad-l3'), '');
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage.getItem('pawplayer.prefs')).pad), {});
+  // a file of them: saved, everything put back, the file used, and that undone; one that is something else is refused
+  await p.evaluate(() => { delete window.showSaveFilePicker; });
+  const [file] = await Promise.all([p.waitForEvent('download'), p.click($('file-save'))]), kept = out('settings-kept.json');
+  await file.saveAs(kept);
+  await p.click($('file-reset'));
+  assert.equal(await p.locator($('bar-loop')).count(), 0);
+  await p.setInputFiles($('file-input-settings'), kept);
+  await p.waitForSelector($('bar-loop'), { state: 'attached' });
+  assert.equal(await p.textContent($('key-play')), 'K');
+  await p.click($('file-undo'));
+  await p.waitForSelector($('bar-loop'), { state: 'detached' });
+  await p.setInputFiles($('file-input-settings'), kept);
+  await p.waitForSelector($('bar-loop'), { state: 'attached' });
+  await p.setInputFiles($('file-input-settings'), script);
+  await p.waitForFunction(() => /not a file of PawPlayer settings/.test(document.querySelector('[data-testid=settings]').textContent));
   // the dither switch draws the strip again as flat fills, at once
   const cells = await drawn();
   await p.click($('set-step-10'));
@@ -109,32 +139,55 @@ try {
 
   // ---- Options
   await p.click($('more'));
-  // subtitles: the file opened with the video shows, V and the list turn it off and on
-  const cue = () => video(`[...v.textTracks].filter((t) => t.mode === 'showing').flatMap((t) => [...(t.activeCues ?? [])]).map((c) => c.text).join('|')`);
-  // a cue's line counts from the bottom, 5.3% of the height each: it has to clear the controls and the strokes ahead
-  const clear = () => video(`(() => { const c = [...v.textTracks].filter((t) => t.mode === 'showing').at(-1)?.activeCues[0]; return (-c.line - 1) * 0.053 * v.clientHeight >= v.getBoundingClientRect().bottom - document.querySelector('.ahead').getBoundingClientRect().top; })()`);
-  await p.waitForFunction(() => document.querySelector('video.film').textTracks[0]?.activeCues?.length === 1);
+  // subtitles: the file opened with the video shows, V and the list turn it off and on, clear of what lies over the picture
+  const cue = () => p.evaluate(() => [...document.querySelectorAll('[data-testid=cue]')].map((c) => c.innerText).join('|')), gone = () => p.waitForSelector($('cue'), { state: 'detached' });
+  const box = (id) => p.locator($(id)).boundingBox(), clear = async () => { const c = await box('cue'), l = await box('ahead'); return c.y + c.height <= l.y; };
+  await p.click($('opt-tracks'));
+  await p.waitForSelector($('cue'));
   assert.ok(await clear(), 'above the controls');
   assert.equal(await cue(), 'First line\nSecond line');
   assert.deepEqual(await p.locator(`${$('subs')} option`).allTextContents(), ['Off', 'English']);
   await shot('options');
   await p.selectOption($('subs'), '');
-  await p.waitForFunction(() => !document.querySelector('video.film track'));
+  await gone();
   await p.locator($('subs')).blur();
   await p.keyboard.press('v');
-  await p.waitForFunction(() => document.querySelector('video.film').textTracks.length && [...document.querySelector('video.film').textTracks].some((t) => t.mode === 'showing' && t.activeCues?.length));
-  assert.ok(await clear(), 'above the controls');
+  await p.waitForSelector($('cue'));
+  // how they look: larger, at the top under the title, another color
+  const small = (await box('cue')).height, ink = () => p.evaluate(() => getComputedStyle(document.querySelector('[data-testid=cue]')).color), plain = await ink();
+  await p.click($('cue-size-xl'));
+  assert.ok((await box('cue')).height > small * 1.5);
+  await p.click($('cue-ink-theme'));
+  assert.notEqual(await ink(), plain);
+  await p.click($('cue-at-top'));
+  await p.waitForTimeout(250);
+  const up = await box('cue'), head = await p.locator('.head0 h1').boundingBox();
+  assert.ok(up.y < 300 && up.y >= head.y + head.height, `${up.y}`);
+  await shot('cue');
+  await p.click($('cue-at-bottom')); await p.click($('cue-size-m'));
+  // later by 100 ms steps, kept with the video: the one cue starts at 0, so 300 ms later nothing is due at 200 ms
+  await video('(v.currentTime = 0.2)');
+  await p.waitForSelector($('cue'));
+  for (let i = 0; i < 2; i++) await p.click($('subs-more'));
+  await p.keyboard.press('}');
+  assert.equal(await p.textContent($('subs-delay')), '+300 ms');
+  await gone();
+  await video('(v.currentTime = 0.4)');
+  await p.waitForSelector($('cue'));
+  await p.click($('subs-delay'));
   // audio: the second track plays instead of the first
   assert.deepEqual(await p.locator(`${$('audio')} option`).allTextContents(), ['Track 1 · English', 'Track 2 · Japanese']);
   await p.selectOption($('audio'), '1');
   assert.deepEqual(await video('[...v.audioTracks].map((t) => t.enabled)'), [false, true]);
   // the picture
+  await p.click($('opt-picture'));
   await p.click($('fit-cover'));
   assert.equal(await video('getComputedStyle(v).objectFit'), 'cover');
   await p.focus($('pic-brightness'));
   await p.keyboard.press('ArrowRight');
   await p.keyboard.press('ArrowRight');
   assert.equal(await video('getComputedStyle(v).filter'), 'brightness(1.1)');
+  await p.waitForTimeout(400); // it is kept once it rests
   // Esc closes Options, not the player
   await p.keyboard.press('Escape');
   assert.equal(await p.locator($('options')).count(), 0);

@@ -16,12 +16,12 @@ const a = await start([], undefined, undefined, { PAWPLAYER_DEVICE: ifc.url });
 try {
   const P = a.page, off = () => P.waitForFunction(() => document.querySelector('[data-testid=device-note]')?.textContent.trim() && !document.querySelector('[data-testid=device-connect]').disabled);
   await P.keyboard.press('d');
-  await P.selectOption('#bridge', 'embedded');
+  await P.check('[data-testid=bridge-embedded]');
   await P.click('[data-testid=device-connect]');
   await off();
   assert.match(await P.textContent('[data-testid=device-note]'), /does not start in a test/);
   assert.deepEqual(expected(), ['the app: its built-in device server']);
-  await P.selectOption('#bridge', 'intiface');
+  await P.check('[data-testid=bridge-intiface]');
   const urls = [...(own ? ['ws://127.0.0.1:12345'] : []), `ws://127.0.0.1:${other.address().port}`, 'ws://192.0.2.1:12345'];
   for (const u of urls) {
     await P.fill('[data-testid=device-url]', u);

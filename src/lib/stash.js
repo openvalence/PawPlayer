@@ -3,7 +3,7 @@
 // ?apikey= on media URLs a <video> loads (Stash's session.go reads both).
 import { fpsRational } from '../vendor/paw.js';
 import { addFiles, emptySession } from './load.js';
-import { stashFetch } from './desktop.js';
+import { stashFetch, desktop, android } from './desktop.js';
 
 export const SETTINGS = 'pawplayer.stash'; // the localStorage key: {url, apiKey}; in the desktop app only until it moves to Rust
 
@@ -13,12 +13,12 @@ export const SETTINGS = 'pawplayer.stash'; // the localStorage key: {url, apiKey
 // stays put there.
 const kept = () => { try { return JSON.parse(localStorage.getItem(SETTINGS)) || {}; } catch { return {}; } };
 const rust = (cmd, args) => import('@tauri-apps/api/core').then((m) => m.invoke(cmd, args));
-const inRust = async () => (await import('./library.js')).scans;
+const inRust = desktop && !android;
 
 /** -> {url, apiKey}, '' for either one not kept. A connection kept in localStorage moves to Rust once. */
 export async function loadStash() {
   const local = kept();
-  if (!(await inRust())) return { url: local.url ?? '', apiKey: local.apiKey ?? '' };
+  if (!inRust) return { url: local.url ?? '', apiKey: local.apiKey ?? '' };
   const s = await rust('stash_get');
   if (!s.url && local.url) {
     await rust('stash_set', { url: local.url, apiKey: local.apiKey ?? '' });
@@ -30,7 +30,7 @@ export async function loadStash() {
 
 /** Keeps {url, apiKey}; an empty key removes the kept one. */
 export async function saveStash({ url, apiKey }) {
-  if (await inRust()) await rust('stash_set', { url: url ?? '', apiKey: apiKey ?? '' });
+  if (inRust) await rust('stash_set', { url: url ?? '', apiKey: apiKey ?? '' });
   else localStorage.setItem(SETTINGS, JSON.stringify({ url, apiKey }));
 }
 /** "Write tag edits back to Stash by default" (the Stash panel): whether the editor's Also update Stash starts ticked.
@@ -43,17 +43,36 @@ export const writeBackDefault = {
 export const PER_PAGE = 25;
 export const PAW_TAG = 'Paw';
 
-/** "nas:9999/" -> "http://nas:9999". */
+/** "nas:9999/" -> "http://nas:9999". An address copied off a page of Stash is cut to the server: what is after a ? or # goes (a
+ *  stream's address holds the key there), and so does a page of Stash's own. */
 export const baseOf = (url) => {
-  const u = String(url ?? '').trim().replace(/\/+$/, '');
+  const u = String(url ?? '').trim().replace(/[?#].*$/, '').replace(/\/(scenes?|images|groups|markers|galleries|performers|studios|tags|settings|stats|setup|login|graphql|playground)(\/.*)?$/i, '').replace(/\/+$/, '');
   return u && !/^https?:\/\//i.test(u) ? `http://${u}` : u;
 };
 
+/** The sorts the panel offers, by Stash's own names (pkg/sqlite/scene.go sceneSortOptions), and whether each begins with the
+ *  highest or newest. */
+export const STASH_SORTS = { title: ['Title', false], created_at: ['Date added', true], date: ['Release date', true], duration: ['Length', true], rating: ['Rating', true], last_played_at: ['Last played', true], play_count: ['Times played', true], random: ['Random', false] };
+const VIEW = 'pawplayer.stashView';
+/** What the panel keeps between launches: {tagged, sort, desc}. */
+export const stashView = {
+  get() {
+    let v = {};
+    try { v = JSON.parse(localStorage.getItem(VIEW)) ?? {}; } catch { /* none kept */ }
+    const sort = Object.hasOwn(STASH_SORTS, v.sort ?? '') ? v.sort : 'title';
+    return { tagged: v.tagged !== false, sort, desc: typeof v.desc === 'boolean' ? v.desc : STASH_SORTS[sort][1] };
+  },
+  set: ({ tagged, sort, desc }) => localStorage.setItem(VIEW, JSON.stringify({ tagged, sort, desc })),
+};
+
 const SCENES = `query Scenes($filter: FindFilterType, $scene_filter: SceneFilterType) {
-  findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title interactive files { basename duration frame_rate size } } } }`;
+  findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id title interactive studio { name } files { basename duration frame_rate size width height } } } }`;
+// every name Stash has, to complete a name from
+const NAMES = `query Names($filter: FindFilterType) {
+  findTags(filter: $filter) { tags { id name } } findStudios(filter: $filter) { studios { id name } } findPerformers(filter: $filter) { performers { id name } } }`;
 // the library's query: every scene tagged Paw, with what search looks in
 const LIBRARY = `query Library($filter: FindFilterType, $scene_filter: SceneFilterType) {
-  findScenes(filter: $filter, scene_filter: $scene_filter) { scenes { id title interactive created_at tags { name } studio { name } performers { name } files { basename duration frame_rate size } } } }`;
+  findScenes(filter: $filter, scene_filter: $scene_filter) { scenes { id title interactive created_at tags { name } studio { name } performers { name } files { basename duration frame_rate size width height } } } }`;
 const TAG = `query Tag($name: String!) { findTags(tag_filter: { name: { value: $name, modifier: EQUALS } }, filter: { per_page: 1 }) { tags { id } } }`;
 const META = `query Meta($id: ID!) { findScene(id: $id) { tags { id name } studio { id name } performers { id name } } }`;
 const PLUGIN = `mutation Beans($args: Map) { runPluginOperation(plugin_id: "paw", args: $args) }`;
@@ -97,16 +116,26 @@ export function stashClient({ url, apiKey }, fetchFn = stashFetch) {
     media: (path) => base + path + (key ? `?apikey=${encodeURIComponent(key)}` : ''),
     /** -> "v0.32.1". */
     version: async () => (await gql('{ version { version } }')).version.version,
-    /** One page of scenes. tagged: only those tagged Paw. -> {count, pages, scenes, noTag}. */
-    async scenes({ tagged = true, q = '', page = 1 } = {}) {
+    /** One page of scenes. tagged: only those tagged Paw; tag, studio, performer: the id of one; scripted: with a funscript of
+     *  their own in Stash; unplayed: never played in Stash; sort: a key of STASH_SORTS, seed: which random order.
+     *  -> {count, pages, scenes, noTag}. */
+    async scenes({ tagged = true, q = '', page = 1, sort = 'title', desc = false, seed = 1, tag = null, studio = null, performer = null, scripted = false, unplayed = false } = {}) {
       const scene_filter = {};
-      if (tagged) {
-        if (!(await pawTag())) return { count: 0, pages: 0, scenes: [], noTag: true };
-        scene_filter.tags = { value: [tagId], modifier: 'INCLUDES' };
-      }
-      const filter = { page, per_page: PER_PAGE, sort: 'title', direction: 'ASC', ...(q.trim() && { q: q.trim() }) };
+      if (tagged && !(await pawTag())) return { count: 0, pages: 0, scenes: [], noTag: true };
+      const tags = [...(tagged ? [tagId] : []), ...(tag ? [tag] : [])];
+      if (tags.length) scene_filter.tags = { value: tags, modifier: tags.length > 1 ? 'INCLUDES_ALL' : 'INCLUDES' };
+      if (studio) scene_filter.studios = { value: [studio], modifier: 'INCLUDES' };
+      if (performer) scene_filter.performers = { value: [performer], modifier: 'INCLUDES' };
+      if (scripted) scene_filter.interactive = true;
+      if (unplayed) scene_filter.play_count = { value: 0, modifier: 'EQUALS' };
+      const filter = { page, per_page: PER_PAGE, sort: sort === 'random' ? `random_${seed}` : sort, direction: desc ? 'DESC' : 'ASC', ...(q.trim() && { q: q.trim() }) };
       const { count, scenes } = (await gql(SCENES, { filter, scene_filter })).findScenes;
-      return { count, pages: Math.ceil(count / PER_PAGE), scenes: scenes.map(sceneOf), noTag: false };
+      return { count, pages: Math.ceil(count / PER_PAGE), scenes: scenes.map((s) => ({ ...sceneOf(s), ...(s.studio && { studio: s.studio.name }) })), noTag: false };
+    },
+    /** Every tag, studio and performer Stash has: -> {tags, studios, performers}, each [{id, name}], A to Z. */
+    async names() {
+      const d = await gql(NAMES, { filter: { per_page: -1, sort: 'name', direction: 'ASC' } });
+      return { tags: d.findTags.tags, studios: d.findStudios.studios, performers: d.findPerformers.performers };
     },
     /** Every scene tagged Paw, for the library, with its tags, studio, performers and when Stash added it. [] when Stash
      *  has no Paw tag. */
@@ -174,10 +203,42 @@ export function stashClient({ url, apiKey }, fetchFn = stashFetch) {
   };
 }
 
+/** A connection tried a step at a time, so what is wrong is said where it is: {url, apiKey} as typed. onstep(steps) as each is
+ *  known: [{id: 'reach', 'key', 'tag' or 'plugin', state: 'ok', 'warn' or 'bad', text}]. An address with no port that does not
+ *  answer is tried at 9999, Stash's own, before the key is sent anywhere. -> {url: the address that answered, ok: the scenes can
+ *  be listed, version}. */
+export async function checkStash({ url, apiKey }, onstep = () => {}, fetchFn = stashFetch) {
+  const steps = [], key = String(apiKey ?? '').trim();
+  const say = (id, state, text) => { steps.push({ id, state, text }); onstep([...steps]); };
+  let base = baseOf(url), open = null;
+  if (!base) { say('reach', 'bad', 'Enter the address of the Stash server.'); return { url: '', ok: false }; }
+  const noPort = /^http:\/\/[^/:]+$/i.test(base);
+  for (const b of [base, ...(noPort ? [`${base}:9999`] : [])]) {
+    let r;
+    try { r = await fetchFn(`${b}/graphql`, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ query: '{ version { version } }' }) }); } catch { continue; }
+    const j = r.status === 200 ? await r.json().catch(() => null) : null;
+    if (r.status === 401 || r.status === 403 || j?.data?.version) { base = b; open = !!j; break; }
+    open = undefined; // something is there, and it is not Stash
+  }
+  if (open === null) { say('reach', 'bad', `Nothing answers at ${base}. Check that Stash is running, and the address and port${/^http:\/\/(localhost|127\.|\[::1\])/i.test(base) ? '. localhost is this device itself' : ''}.`); return { url: base, ok: false }; }
+  if (open === undefined) { say('reach', 'bad', `What answers at ${base} is not Stash. Its port is 9999 unless it was changed.`); return { url: base, ok: false }; }
+  say('reach', 'ok', `Stash answers at ${base}.`);
+  if (!open && !key) { say('key', 'bad', 'This Stash has a password, so it needs its API key: Settings > Security > API key in Stash.'); return { url: base, ok: false }; }
+  const c = stashClient({ url: base, apiKey: key }, fetchFn);
+  let version, list;
+  try { version = await c.version(); } catch (e) { say('key', 'bad', /refused/.test(e.message) ? 'Stash refused the API key. Copy it again from Settings > Security in Stash.' : e.message); return { url: base, ok: false }; }
+  say('key', 'ok', open ? `Connected to Stash ${version}. It has no password, so it needs no key.` : `Connected to Stash ${version}. The API key is right.`);
+  try { list = await c.scenes(); } catch (e) { say('tag', 'bad', e.message); return { url: base, ok: false, version }; }
+  if (list.count) say('tag', 'ok', `${list.count} ${list.count === 1 ? 'scene is' : 'scenes are'} tagged ${PAW_TAG}, and ${list.count === 1 ? 'shows' : 'show'} in the library.`);
+  else say('tag', 'warn', `No scene is tagged ${PAW_TAG} yet. Tag one in Stash and it shows in the library.`);
+  try { await c.has(list.scenes.slice(0, 1).map((s) => s.id)); say('plugin', 'ok', 'The Paw plugin answers, so beans are read from Stash.'); } catch { say('plugin', 'warn', 'The Paw plugin does not answer, so only the funscripts in Stash play. Check that it is installed and enabled.'); }
+  return { url: base, ok: true, version };
+}
+
 /** A findScenes row trimmed to what the list and the matcher use. The first file is the one Stash plays. */
 function sceneOf(s) {
   const f = s.files?.[0];
-  const file = f && { basename: f.basename, durationMs: Math.round(f.duration * 1000), fps: stashFps(f.frame_rate), size: Number(f.size) };
+  const file = f && { basename: f.basename, durationMs: Math.round(f.duration * 1000), fps: stashFps(f.frame_rate), size: Number(f.size), ...(f.width && { width: f.width, height: f.height }) };
   return { id: s.id, title: s.title || f?.basename.replace(/\.[^.]+$/, '') || `Scene ${s.id}`, interactive: !!s.interactive, file };
 }
 

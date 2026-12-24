@@ -8,15 +8,17 @@
   // One library item as a card, in one of two shapes: 'tile' (the wall) or 'shelf'. Its size is given, so the grid's rows
   // are exact and nothing moves as pictures arrive. The strip is the script's speed along the video, lit as far as it has
   // been played. What a card shows is Settings' choice (details); the scripts, axes and tags show while it is pointed at.
+  import { untrack } from 'svelte';
   import Strip from './Strip.svelte';
   import Pic from './Pic.svelte';
   import Glyph from './Glyph.svelte';
   import { scrub } from './lib/thumbs.js';
   import { count } from './lib/play.js';
   import { MATCH, scans } from './lib/library.js';
+  import { parts } from './lib/search.js';
 
-  // onopen(item, frame, event): a press on it
-  let { item, card, w, mode = 'tile', left = false, selected = false, details, onopen } = $props();
+  // onopen(item, frame, event): a press on it; words: what is searched for, marked in the title and the artist
+  let { item, card, w, mode = 'tile', left = false, selected = false, details, words = '', onopen } = $props();
   let hover = $state(false), moving = $state(false);
   const shows = (k) => details.includes(k);
   const hms = (ms) => {
@@ -39,15 +41,18 @@
   function over(e) {
     if (e.pointerType === 'touch' || !shows('preview') || item.preview || !item.video || !scans) return;
     x = e.clientX;
-    wait = setTimeout(() => { film = scrub(item, frame); look(); }, 350);
+    wait = setTimeout(() => { film = scrub(item, frame); look(); }, 140); // long enough that a pointer on its way past opens no file
   }
-  function look() { const r = frame.getBoundingClientRect(); spot = film.to((x - r.left) / r.width); }
+  function look() { const r = frame.getBoundingClientRect(); film.to(spot = Math.min(1, Math.max(0, (x - r.left) / r.width))); }
   function move(e) { x = e.clientX; if (film) look(); }
   const leave = () => { clearTimeout(wait); film?.stop(); film = spot = null; hover = false; moving = false; };
   $effect(() => leave);
+  // while the cards change size the strip is stretched, and drawn once they have stopped
+  let sw = $state(untrack(() => w));
+  $effect(() => { if (w === sw) return; const to = w, id = setTimeout(() => (sw = to), 120); return () => clearTimeout(id); });
 </script>
 
-<button class="lcard bare {mode}" style:width="{w}px" style:height="{cardHeight(mode, w)}px" title={tip} class:selected onclick={(e) => { leave(); onopen(item, frame, e); }}
+<button class="lcard bare {mode}" style:width="{w}px" style:height="{cardHeight(mode, w)}px" title={tip} class:selected class:left onclick={(e) => { leave(); onopen(item, frame, e); }}
   onmouseenter={enter} onpointerenter={over} onpointermove={move} onpointerleave={leave} onfocus={enter} onblur={leave}
   data-testid="card" data-key={item.key} data-match={card.match === undefined ? null : String(card.match)}>
   <span class="pic" style:height="{Math.round((w * 9) / 16)}px">
@@ -69,20 +74,21 @@
       {#if card.error}<span class="bad">{card.error}</span>{/if}
       {#if card.offline}<span class="warn">Folder offline</span>{/if}
     </span>
-    {#if mode === 'tile'}<span class="cap"><span class="t">{card.title}</span></span>{/if}
+    {#if mode === 'tile'}<span class="cap"><span class="t">{@render marked(card.title)}</span></span>{/if}
     {#if time}<span class="len num">{time}</span>{/if}
     {#if mode === 'tile'}{@render strip()}{/if}
   </span>
   {#if mode === 'shelf'}
     {@render strip()}
-    <span class="t">{card.title}</span>
-    <span class="a">{card.artist ?? ''}</span>
+    <span class="t">{@render marked(card.title)}</span>
+    <span class="a">{@render marked(card.artist ?? '')}</span>
   {/if}
 </button>
 
+{#snippet marked(text)}{#if words}{#each parts(text, words) as [s, hit]}{#if hit}<mark>{s}</mark>{:else}{s}{/if}{/each}{:else}{text}{/if}{/snippet}
 {#snippet strip()}
   <span class="lstrip">
-    {#if shows('strip') && card.strip}<Strip strip={card.strip} w={w} h={9} {progress} data-testid="card-strip" />{/if}
+    {#if shows('strip') && card.strip}<Strip strip={card.strip} w={sw} h={9} {progress} data-testid="card-strip" />{/if}
     {#if spot !== null}<span class="prog spot" style:left="{spot * 100}%"></span>{/if}
     {#if progress}<span class="prog" style:left="{progress * 100}%" data-testid="progress" data-p={progress}></span>{/if}
   </span>
@@ -104,11 +110,14 @@
   .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 1.8rem 10px 14px; background: linear-gradient(transparent, rgb(4 5 7 / .88)); }
   .t { display: block; color: var(--tx-hi); font-size: 14px; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cap .t { font-weight: 500; padding-right: 4rem; }
+  .left .cap .t { padding-right: 6rem; }
   .shelf > .t { margin-top: 7px; padding-right: .4rem; }
   .a { display: block; height: 18px; font-size: 13px; line-height: 18px; color: var(--tx-mut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .len { position: absolute; right: 8px; bottom: 14px; font-size: 11px; line-height: 19px; color: var(--tx-hi); }
   .shelf .len { right: 6px; bottom: 6px; padding: 0 5px; line-height: 17px; background: rgb(4 5 7 / .78); }
   .lstrip { position: relative; display: block; height: 9px; }
+  .lstrip > :global(canvas) { width: 100% !important; }
+  mark { background: var(--highlight); color: var(--bg); }
   .tile .lstrip { position: absolute; left: 0; right: 0; bottom: 0; }
   .prog { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--tx-hi); }
   .marks { position: absolute; right: 6px; top: 6px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 60%; font-size: 11px; line-height: 17px; }

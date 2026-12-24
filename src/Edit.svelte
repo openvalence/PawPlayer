@@ -1,69 +1,77 @@
 <script>
   // The pack editor (desktop only): a pack's title, tags, artist and characters, its video, its beans and funscripts; or
   // Make a pack from a video with its beans and funscripts beside it; or a Stash scene's tags, studio and performers alone.
-  // A pack that is the same video as a Stash scene can write its tags to that scene too, when he ticks it for that save. The model is lib/edit.js; linking a video measures where the scripts land in it
-  // (lib/align.js); a webm or mkv can be re-encoded to MP4 first (src-tauri/src/encode.rs); Save is Rust's
-  // (src-tauri/src/edit.rs). Nothing is written until Save.
+  // The model is lib/edit.js, and every edit is a new model, so undo is the one before. The picture is EditStage, the tracks
+  // under it EditTracks, and what another video in the pack's place comes to EditSwap: its shots are measured against the old
+  // one's (lib/align.js) as soon as it is there. A webm or mkv can be re-encoded to MP4 first (src-tauri/src/encode.rs).
+  // Nothing is written until Save (src-tauri/src/edit.rs). A pack that is the same video as a Stash scene can write its edits
+  // to that scene too (EditStash), when the person ticks it for that save.
   import { onDestroy, tick, untrack } from 'svelte';
   import { readPack, videoFacts, sha256 } from './lib/load.js';
   import { probeMp4 } from './lib/mp4.js';
-  import { openVideo, alignVideos, scanShots } from './lib/align.js';
-  import { fromPack, fromLoose, setTitle, addScripts, removeEntry, setBean, linkVideo, setMap, moved, beanMatches, beanFromFunscripts, problems, dirty, plan, needsShots, titleProblem, TITLE_MAX,
-    fromStash, setDetail, addChip, artistProblem, chipsProblem, encodeSource, useEncoded, sameMap, reencode } from './lib/edit.js';
+  import { openVideo, alignVideos, measure, scanShots, filmOf, shoot } from './lib/align.js';
+  import { fromPack, fromLoose, setTitle, addScripts, removeEntry, replaceEntry, renameEntry, moveEntry, setBean, linkVideo, keepVideo, setMap, moved, beanMatches, beanFromFunscripts, problems, dirty, changes, plan, needsShots, titleProblem, TITLE_MAX,
+    fromStash, setDetail, artistProblem, chipsProblem, encodeSource, useEncoded, sameMap, reencode, motionOf } from './lib/edit.js';
   import { stashDiff, sameInStash, writeStash, lookupNames, writeBackDefault, PAW_TAG } from './lib/stash.js';
+  import { loadLibrary, MATCH } from './lib/library.js';
   import { filesAt } from './lib/desktop.js';
-  import { mediaUrl, freeUrl, release } from './lib/file.js';
-  import { clock } from './lib/play.js';
-  import { bytes, fpsText } from './lib/fmt.js';
+  import { mediaUrl, freeUrl } from './lib/file.js';
+  import { keyName } from './lib/keys.js';
+  import { count } from './lib/play.js';
+  import { bytes } from './lib/fmt.js';
+  import EditStage from './EditStage.svelte';
+  import EditTracks from './EditTracks.svelte';
+  import EditSwap from './EditSwap.svelte';
+  import EditStash from './EditStash.svelte';
+  import Names from './Names.svelte';
+  import Progress from './Progress.svelte';
+  import Glyph from './Glyph.svelte';
 
   // target: {paths, title, stash} of what is edited: stash is the library's Stash item, the scene itself when there are no
-  // paths. onclose() when he leaves
-  let { target, onclose } = $props();
+  // paths. onclose() when the person leaves; tools: the app's own buttons; keymap: a key's name -> its command (lib/keys.js)
+  let { target, onclose, tools, keymap } = $props();
 
   const invoke = (...a) => import('@tauri-apps/api/core').then((m) => m.invoke(...a));
   let model = $state.raw(null), opened = $state.raw(null);
-  let problem = $state(''), note = $state('');
-  let oldBlob = null, newBlob = $state.raw(null);
-  // asking: the unsaved-changes prompt, {label, then}: then() runs after Leave without saving
-  let aligning = $state(null), saving = $state(null), asking = $state(null);
-  let ctrl = null;
+  let problem = $state('');
+  // what was done or went wrong last: {text, kind: '', 'ok', 'warn' or 'bad', safe: what is untouched}
+  let note = $state.raw(null);
+  const say = (text, kind = '', safe = '') => { note = text ? { text, kind, safe } : null; };
+  let oldBlob = $state.raw(null);
+  let aligning = $state(null), saving = $state(null), reading = $state(''), leaving = $state.raw(null);
+  let ctrl = null, stage = $state(null), root;
 
   const fileName = (p) => p.split(/[\\/]/).pop();
+  const why = (e) => String(e?.message ?? e);
   const changed = $derived(model && opened ? dirty(model, opened) : false);
-  const why = $derived(model ? problems(model) : []);
+  const list = $derived(model && opened ? changes(model, opened) : []);
+  const wrong = $derived(model ? problems(model) : []);
   const matches = $derived(model ? beanMatches(model) : []);
   const moves = $derived(model ? moved(model) : { list: [] });
   const map = $derived(model?.map);
-  const beans = $derived(model?.entries.filter((e) => e.kind === 'bean') ?? []);
-  const scripts = $derived(model?.entries.filter((e) => e.kind === 'funscript') ?? []);
-  const others = $derived(model?.entries.filter((e) => !e.kind && e.role !== 'video') ?? []);
+  const alone = $derived(model?.mode === 'stash');
   const video = $derived(model?.entries.find((e) => e.role === 'video'));
-  const titleBad = $derived(model ? titleProblem(model.title.trim()) : '');
-  const artistBad = $derived(model ? artistProblem(model.artist.trim()) : '');
-  // a tag or character typed and refused, with why; the text stays in its field
-  let chipBad = $state({ tags: '', characters: '' });
-  const what = { tags: 'tag', characters: 'character' };
-  function addTyped(key, el, text = el.value) {
-    let list = model[key], error = '';
-    const parts = text.split(',');
-    for (const t of parts) ({ list, error } = error ? { list, error } : addChip(list, t, what[key]));
-    if (list !== model[key]) model = setDetail(model, key, list);
-    chipBad[key] = error;
-    if (!error) el.value = '';
+  const scripts = $derived(model ? ['bean', 'funscript'].flatMap((k) => model.entries.filter((e) => e.kind === k)) : []);
+  const newBlob = $derived(video?.changed ? video.blob : null); // the video that takes the old one's place, null while it is the old one
+  const shown = $derived(model?.title.trim() || (video?.name ?? (model?.dest ? fileName(model.dest) : '')).replace(/\.[^.]*$/, ''));
+  const file = $derived(model?.src ?? model?.dest ? fileName(model.src ?? model.dest) : '');
+
+  // ---- undo: each edit keeps the model before it. A run of edits with one key (typing a title, nudging) is one step ----
+  let past = $state.raw([]), future = $state.raw([]), run = '';
+  function edit(next, key = '') {
+    if (next === model) return;
+    if (!key || key !== run || !past.length) past = [...past.slice(-199), model];
+    run = key;
+    future = [];
+    model = next;
+    note = null;
   }
-  function chipKey(e, key) {
-    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTyped(key, e.currentTarget); }
-    else if (e.key === 'Backspace' && !e.currentTarget.value && model[key].length) model = setDetail(model, key, model[key].slice(0, -1));
-  }
-  // a paste with commas in it adds each part but the last, which stays to be typed on
-  function chipInput(e, key) {
-    const el = e.currentTarget, v = el.value, at = v.lastIndexOf(',');
-    if (at < 0) return;
-    addTyped(key, el, v.slice(0, at));
-    if (!chipBad[key]) el.value = v.slice(at + 1);
-  }
+  function undo() { if (!past.length || saving) return; future = [...future, model]; model = past.at(-1); past = past.slice(0, -1); run = ''; note = null; }
+  function redo() { if (!future.length || saving) return; past = [...past, model]; model = future.at(-1); future = future.slice(0, -1); run = ''; note = null; }
+  const detail = (key) => (v, how = key) => edit(setDetail(model, key, v), key === 'artist' ? how : '');
+
   // the shots a bean carries of the old video: the comparison starts from them, and needs no old video then
-  const beanShots = () => model.entries.find((e) => e.bean?.fingerprint.shots)?.bean.fingerprint;
+  const beanShots = () => opened.entries.find((e) => e.bean?.fingerprint.shots)?.bean.fingerprint;
   const frame = (f) => (f ? (1000 * f[1]) / f[0] : 1000 / 30);
 
   /** A video's facts for a fingerprint and the manifest: its length (the browser's, as the player takes it), frame rate
@@ -81,12 +89,13 @@
   // a pack's write-back never takes the Paw tag off the scene, since that tag is what lists it in the library
   const keep = () => (model.mode === 'stash' ? [] : [PAW_TAG]);
   const diff = $derived(meta && model && (toStash || model.mode === 'stash') ? stashDiff(meta, opened, model, found, keep()) : null);
-  const missing = $derived(diff ? [...diff.missing.tags.map((n) => `tag ${n}`), ...(diff.missing.studio ? [`studio ${diff.missing.studio}`] : []), ...diff.missing.performers.map((n) => `performer ${n}`)] : []);
+  // a name typed since the lookup is not missing before Stash was asked for it
+  const answered = (f, names) => Object.fromEntries(Object.keys(names).map((k) => [k, { has: (n) => f[k].has(n) || !names[k].some((x) => x.toLowerCase() === n) }]));
   // the names a write would add are looked up 0.3 s after the last change, so the list of what Stash lacks is there before Save
   $effect(() => {
     const names = diff && lookupNames(diff);
     if (!names) return;
-    const id = setTimeout(() => scene.client.lookup(names).then((f) => (found = f), (e) => (stashNote = `Stash could not be asked for the names: ${e.message}`)), 300);
+    const id = setTimeout(() => scene.client.lookup(names).then((f) => { found = answered(f, names); stashNote = ''; }, (e) => (stashNote = `Stash could not be asked for the names: ${e.message}`)), 300);
     return () => clearTimeout(id);
   });
   async function readMeta() {
@@ -94,88 +103,147 @@
     try { meta = await scene.client.sceneMeta(scene.scene.id); } catch (e) { stashNote = `Stash could not be read: ${e.message}`; }
   }
 
-  async function load(paths) {
-    problem = ''; model = null; opened = null; oldBlob = null; newBlob = null;
-    try {
-      if (!paths) { // a Stash scene alone
-        toStash = true;
-        await readMeta();
-        if (!meta) throw new Error(stashNote);
-        model = opened = fromStash({ title: scene.title, tags: meta.tags.map((t) => t.name), artist: meta.studio?.name, characters: meta.performers.map((p) => p.name) });
-        return;
-      }
-      const got = await filesAt(paths);
-      if (got.missing.length) throw new Error(`${got.missing.join(', ')}: there is no such file.`);
-      const all = got.files.map((f, i) => ({ file: f, path: got.paths?.[i] ?? paths[i] }));
-      const pack = all.find((x) => /\.(paw|pawpack)$/i.test(x.file.name));
-      if (pack) {
-        const r = await readPack(pack.file);
-        const texts = new Map();
-        for (const f of r.files) if (/\.(bean|funscript)$/i.test(f.name)) texts.set(f.name, await r.entries.get(f.name).text());
-        const vf = r.files.find((f) => f.role === 'video');
-        let facts = null;
-        if (vf) {
-          oldBlob = r.entries.get(vf.name);
-          const probe = await probeMp4(oldBlob).catch(() => null);
-          facts = { ...videoFacts({ blob: oldBlob, probe, manifest: r.manifest.video, sha256: vf.sha256 }, null), width: r.manifest.video?.width ?? null, height: r.manifest.video?.height ?? null };
-        }
-        model = fromPack(pack.path, r, texts, facts);
-      } else {
-        const v = all.find((x) => /\.(mp4|m4v|mov|webm|mkv)$/i.test(x.file.name));
-        if (!v) throw new Error('There is no pack or video to edit.');
-        oldBlob = v.file;
-        const rest = await Promise.all(all.filter((x) => x !== v).map(async (x) => ({ name: x.file.name, path: x.path, text: await x.file.text() })));
-        model = fromLoose({ name: v.file.name, path: v.path, size: v.file.size }, await mediaFacts(v.file), rest);
-      }
-      opened = model;
-    } catch (e) { problem = `It could not be opened for editing: ${e.message ?? e}`; }
+  // ---- names to complete from: what the library's packs and scenes use, and what Stash has when there is a scene ----
+  let known = $state.raw({ tags: [], artist: [], characters: [] });
+  async function readNames() {
+    const uses = { tags: new Map(), artist: new Map(), characters: new Map() };
+    const put = (key, name, n) => { const k = name.toLowerCase(), was = uses[key].get(k); uses[key].set(k, [was?.[0] ?? name, (was?.[1] ?? 0) + n]); };
+    const done = () => { known = Object.fromEntries(Object.entries(uses).map(([k, m]) => [k, [...m.values()]])); };
+    await Promise.all([
+      loadLibrary().then(({ items }) => { for (const i of items) for (const k of ['tags', 'artist', 'characters']) for (const n of [i[k] ?? []].flat()) if (n) put(k, n, 1); done(); }),
+      scene?.client.names().then((s) => { for (const [k, l] of [['tags', s.tags], ['artist', s.studios], ['characters', s.performers]]) for (const n of l) put(k, n.name, 0); done(); }),
+    ].map((p) => p?.catch(() => {}))); // without them nothing is completed
   }
-  untrack(() => load(target.paths));
+  readNames();
+
+  async function load(paths) {
+    if (!paths) { // a Stash scene alone
+      toStash = true;
+      await readMeta();
+      if (!meta) throw new Error(stashNote);
+      model = opened = fromStash({ title: scene.title, tags: meta.tags.map((t) => t.name), artist: meta.studio?.name, characters: meta.performers.map((p) => p.name) });
+      return;
+    }
+    const got = await filesAt(paths);
+    if (got.missing.length) throw new Error(`${got.missing.join(', ')}: there is no such file.`);
+    const all = got.files.map((f, i) => ({ file: f, path: got.paths?.[i] ?? paths[i] }));
+    const pack = all.find((x) => /\.(paw|pawpack)$/i.test(x.file.name));
+    let next, blob = null;
+    if (pack) {
+      const r = await readPack(pack.file);
+      const texts = new Map();
+      for (const f of r.files) if (/\.(bean|funscript)$/i.test(f.name)) texts.set(f.name, await r.entries.get(f.name).text());
+      const vf = r.files.find((f) => f.role === 'video');
+      let facts = null;
+      if (vf) {
+        blob = r.entries.get(vf.name);
+        const probe = await probeMp4(blob).catch(() => null);
+        facts = { ...videoFacts({ blob, probe, manifest: r.manifest.video, sha256: vf.sha256 }, null), width: r.manifest.video?.width ?? null, height: r.manifest.video?.height ?? null };
+      }
+      next = fromPack(pack.path, r, texts, facts);
+    } else {
+      const v = all.find((x) => /\.(mp4|m4v|mov|webm|mkv)$/i.test(x.file.name));
+      if (!v) throw new Error('There is no pack or video to edit.');
+      blob = v.file;
+      const rest = await Promise.all(all.filter((x) => x !== v).map(async (x) => ({ name: x.file.name, path: x.path, text: await x.file.text() })));
+      next = fromLoose({ name: v.file.name, path: v.path, size: v.file.size }, await mediaFacts(v.file), rest);
+    }
+    oldBlob = blob;
+    model = opened = next;
+    past = []; future = []; run = ''; pickedName = ''; t = Math.min(t, dur);
+  }
+  untrack(() => load(target.paths)).catch((e) => (problem = why(e)));
   toStash = writeBackDefault.get();
   if (untrack(() => target.paths)) readMeta(); // a scene alone reads it in load
 
+  // ---- files in ----
   async function pick(kind) {
-    note = '';
+    say('');
     try {
       const paths = await invoke('edit_pick', { kind });
       if (!paths.length) return [];
       const got = await filesAt(paths);
       return got.files.map((f, i) => ({ file: f, path: got.paths?.[i] ?? paths[i] }));
-    } catch (e) { note = String(e?.message ?? e); return []; }
+    } catch (e) { say(why(e), 'bad'); return []; }
   }
-  async function addFiles() {
-    const got = await pick('scripts');
-    if (!got.length) return;
-    const r = addScripts(model, await Promise.all(got.map(async (x) => ({ name: x.file.name, path: x.path, text: await x.file.text() }))));
-    model = r.model;
-    note = r.refused.join(' ');
+  const texts = (l) => Promise.all(l.map(async (x) => ({ name: x.file.name, path: x.path, text: await x.file.text() })));
+  async function take(files) {
+    const r = addScripts(model, files);
+    if (r.model.entries !== model.entries) edit(r.model);
+    if (r.refused.length) say(r.refused.join(' '), 'bad');
+  }
+  const addFiles = async () => { const got = await pick('scripts'); if (got.length) take(await texts(got)); };
+  async function replace(name) {
+    const [x] = await pick('scripts');
+    if (!x) return;
+    const r = replaceEntry(model, name, (await texts([x]))[0]);
+    if (r.error) say(r.error, 'bad'); else edit(r.model);
+  }
+  async function drop(e) {
+    dragging = 0;
+    const files = [...(e.dataTransfer?.files ?? [])], ours = files.filter((f) => /\.(bean|funscript)$/i.test(f.name)), rest = files.filter((f) => !ours.includes(f));
+    if (!files.length || alone || saving || !model) return;
+    if (ours.length) await take(await texts(ours.map((f) => ({ file: f }))));
+    if (rest.some((f) => /\.(mp4|m4v|mov|webm|mkv)$/i.test(f.name))) say(`A dropped video has no path here, so Save could not read it. Pick it with ${video ? 'Swap video' : 'Add a video'}.`, 'warn');
+    else if (rest.length) say(`${rest.map((f) => f.name).join(', ')}: not a .bean or .funscript.`, 'bad');
   }
   async function link() {
+    if (oldBlob && !beanShots()) oldShots().catch(() => {}); // it is measured while the file is picked
     const [x] = await pick('video');
     if (!x) return;
-    try {
-      const facts = await mediaFacts(x.file);
-      model = linkVideo(model, { name: x.file.name, path: x.path, size: x.file.size }, facts);
-      newBlob = x.file;
-      if (oldBlob || beanShots()) align();
-    } catch (e) { note = `${x.file.name} cannot be linked: ${e.message}.`; }
+    reading = x.file.name;
+    try { edit(linkVideo(model, { name: x.file.name, path: x.path, size: x.file.size, blob: x.file }, await mediaFacts(x.file))); } catch (e) { say(`${x.file.name} cannot be used: ${why(e)}.`, 'bad'); }
+    reading = '';
   }
-  /** same: the new video is an MP4 made from the opened one, so the scripts go onto it at offset 0 and scale 1, and the
-   *  alignment only confirms that (edit.js sameMap). */
-  async function align(same = false) {
-    ctrl = new AbortController();
-    aligning = { p: 0 };
+
+  // ---- the comparison: it starts whenever there is another video with no mapping yet, also after an undo or a redo ----
+  $effect(() => {
+    if (!video?.changed || map || saving) return;
+    const v = video;
+    untrack(() => align(v));
+    return () => ctrl?.abort();
+  });
+  // the old video measured, once for every video that is tried in its place
+  let old = null; // {done: a promise of {durationMs, shots}, p, ctrl}
+  function oldShots() {
+    if (old) return old.done;
+    const me = (old = { p: 0, ctrl: new AbortController() });
+    me.done = measure(oldBlob, { frameMs: frame(model.oldVideo?.fps), onframe: filmFor(oldBlob).onframe, onProgress: (p) => { me.p = p; ver++; tell(); }, signal: me.ctrl.signal });
+    me.done.catch(() => { if (old === me) old = null; });
+    return me.done;
+  }
+  const dropOld = () => { old?.ctrl.abort(); old = null; };
+  let pNew = 0;
+  const tell = () => { if (aligning) aligning = { p: Math.min(pNew, old?.p ?? 1) }; };
+  async function align(v) {
+    const mine = (ctrl = new AbortController()), fp = beanShots(), here = () => !mine.signal.aborted && video === v;
+    const film = filmFor(v.blob);
+    if (!oldBlob && !fp) { model = setMap(model, v.same ? sameMap(null) : { offsetMs: 0, scale: 1, found: null, confidence: 0, apply: false, failed: 'The pack had no video to compare with' }); fill(v.blob); return; }
+    aligning = { p: pNew = 0 };
     try {
-      const fp = beanShots();
-      const r = await alignVideos(fp ? { shots: fp.shots, durationMs: fp.durationMs } : oldBlob, newBlob, { onProgress: (p) => (aligning = { p }), signal: ctrl.signal, frameMs: frame(model.video.fps), oldFrameMs: frame(model.oldVideo?.fps) });
-      // Move is ticked for a perceptual match: matchBean's confidence counts the cuts and whether the shots look alike
-      model = setMap({ ...model, shots: r.new.shots }, same ? sameMap(r) : { ...r, found: r.confidence > 0 ? r.offsetMs : null, apply: r.match === 'perceptual' });
+      const r = await alignVideos(fp ? { shots: fp.shots, durationMs: fp.durationMs } : oldShots(), v.blob, { onProgress: (p) => { pNew = p; ver++; tell(); }, onframe: film.onframe, signal: mine.signal, frameMs: frame(model.video.fps) });
+      // Move is on for a perceptual match: matchBean's confidence counts the cuts and whether the shots look alike
+      if (here()) model = setMap({ ...model, shots: r.new.shots }, v.same ? sameMap(r) : { ...r, found: r.confidence > 0 ? r.offsetMs : null, offsetMs: r.confidence > 0 ? r.offsetMs : 0, scale: r.confidence > 0 ? r.scale : 1, apply: r.match === 'perceptual' });
     } catch (e) {
-      model = setMap(model, same ? sameMap(null) : { offsetMs: 0, scale: 1, found: null, confidence: 0, apply: false });
-      if (e.name !== 'AbortError') note = `The new video could not be compared with the old one: ${e.message}`;
+      const stopped = e.name === 'AbortError' && mine.byHand;
+      if (video === v && (stopped || !mine.signal.aborted)) { model = setMap(model, v.same ? sameMap(null) : { offsetMs: 0, scale: 1, found: null, confidence: 0, apply: false, failed: stopped ? 'The comparison was cancelled' : why(e) }); fill(v.blob); }
     }
-    aligning = null;
+    if (ctrl === mine) aligning = null;
   }
+  const stopAlign = () => { ctrl.byHand = true; ctrl.abort(); };
+
+  // ---- the films: small frames of each video, for the strips ----
+  const films = new WeakMap(), filmFor = (blob) => { if (!films.has(blob)) films.set(blob, filmOf()); return films.get(blob); };
+  let ver = $state(0), filling = null;
+  async function fill(blob) {
+    if (!blob) return;
+    const film = filmFor(blob);
+    if (film.frames.length > 12) return;
+    filling?.abort();
+    const c = (filling = new AbortController());
+    await shoot(blob, film, { signal: c.signal, ondraw: () => ver++ }).catch(() => {}); // no frames: the strip stays plain
+  }
+  $effect(() => { if (oldBlob) untrack(() => fill(oldBlob)); });
 
   // ---- re-encoding a webm or mkv to MP4 (src-tauri/src/encode.rs), so its frame rate can be read and the beans matched ----
   const encodeFrom = $derived(model ? encodeSource(model) : null);
@@ -183,44 +251,36 @@
   let encInfo = $state.raw(null), encoding = $state(null);
   $effect(() => { if (encodeFrom && !encInfo) invoke('encode_info').then((r) => (encInfo = r), (e) => (encInfo = { ffmpeg: false, error: String(e) })); });
   async function encode() {
-    const src = encodeFrom;
-    note = '';
+    const src = encodeFrom, v = video;
+    say('');
     encoding = { p: 0, speed: 0, leftMs: null };
     try {
       const out = await reencode(src, { call: invoke, on: (...a) => import('@tauri-apps/api/event').then((m) => m.listen(...a)), onProgress: (x) => (encoding = x) });
-      const got = await filesAt([out.path]);
-      const file = got.files[0];
-      const r = useEncoded(model, { path: out.path, size: file.size, encoder: out.encoder }, await mediaFacts(file));
-      model = r.model;
-      newBlob = file;
-      encoding = null;
-      note = `${src.name} was re-encoded to ${r.model.video.name} with ${out.encoder}.`;
-      if (oldBlob || beanShots()) await align(r.same);
-      else if (r.same) model = setMap(model, sameMap(null));
+      const f = (await filesAt([out.path])).files[0], facts = await mediaFacts(f);
+      if (video === v) {
+        edit(useEncoded(model, { path: out.path, size: f.size, encoder: out.encoder, blob: f }, facts).model);
+        say(`${src.name} was re-encoded to ${video.name} with ${out.encoder}.`, 'ok');
+      }
     } catch (e) {
-      const m = String(e?.message ?? e);
-      note = m === 'Cancelled.' ? `The re-encode was cancelled. The video is still ${src.name}.` : `The re-encode failed: ${m} The video is still ${src.name}.`;
+      if (why(e) === 'Cancelled.') say('The re-encode was cancelled.', '', `The video is still ${src.name}.`); else say(`The re-encode failed: ${why(e)}`, 'bad', `The video is still ${src.name}.`);
     }
     encoding = null;
   }
   // the editor closed: an encode running stops, and an MP4 not saved into a pack is deleted
   onDestroy(() => { invoke('encode_drop').catch(() => {}); });
+
   function bean(name, field, value) {
     const e = model.entries.find((x) => x.name === name);
     const r = setBean(model, name, { label: e.bean.label, author: e.bean.author, [field]: value });
-    model = r.model;
-    note = r.error ?? '';
+    if (r.error) say(r.error, 'bad'); else edit(r.model);
   }
-  function makeBean() {
-    const r = beanFromFunscripts(model);
-    model = r.model;
-    note = r.error ?? '';
-  }
+  const rename = (name, stem) => { const r = renameEntry(model, name, stem); if (r.error) say(r.error, 'bad'); else { if (pickedName === name) pickedName = r.model.entries.find((e, i) => e !== model.entries[i])?.name ?? ''; edit(r.model); } };
+  const makeBean = () => { const r = beanFromFunscripts(model); if (r.error) say(r.error, 'bad'); else edit(r.model); };
 
   // ---- Save ----
-  /** The Stash write, after the pack's own save: a fresh lookup, the missing names made only when he ticked it, then one
-   *  sceneUpdate with only the fields that change. base -> want: the editor as opened and as saved, so only the edits made
-   *  in this session are sent, onto the scene's current values. -> {line said, done: every edit is in Stash now}. */
+  /** The Stash write, after the pack's own save: a fresh lookup, the missing names made only when the person ticked it, then
+   *  one sceneUpdate with only the fields that change. base -> want: the editor as opened and as saved, so only the edits made
+   *  in this session are sent, onto the scene's current values. -> {line said, done: every edit is in Stash now, bad}. */
   async function writeToStash(base, want) {
     const c = scene.client, id = scene.scene.id;
     try {
@@ -233,386 +293,301 @@
       found = null;
       const left = r.left.length ? ` Left out, since Stash has nothing by that name: ${r.left.join(', ')}.` : '';
       return { line: (r.sent ? 'Stash updated.' : 'Nothing was sent to Stash.') + left, done: !r.left.length };
-    } catch (e) { return { line: `Stash was not updated: ${e.message}`, done: false }; }
+    } catch (e) { return { line: `Stash was not updated: ${e.message}`, done: false, bad: true }; }
   }
   const wanted = () => ({ tags: model.tags, artist: model.artist.trim(), characters: model.characters });
+  const canSave = $derived(!!model && !wrong.length && !aligning && !encoding && !reading && !saving && (typing || (alone ? !!diff && !sameInStash(diff) : changed || !opened.src || !!(toStash && diff && !sameInStash(diff)))));
 
+  // something is being typed: a tag or a file name goes in as its field is left, which Save and leaving do first
+  let typing = $state(false);
+  const enter = () => { if (root.contains(document.activeElement)) document.activeElement.blur(); typing = false; };
+  /** -> whether everything is saved. */
   async function save(dest = model.dest) {
-    note = '';
-    if (model.mode === 'stash') {
-      saving = { p: 0 };
-      const want = wanted();
-      const r = await writeToStash(opened, want);
-      note = r.line;
+    enter();
+    await tick();
+    if (!canSave && !(dest !== model.dest && !wrong.length)) return false;
+    say('');
+    if (alone) {
+      saving = { label: 'Writing to Stash', p: null };
+      const r = await writeToStash(opened, wanted());
       // what was left out stays an edit, so ticking Create missing and saving again sends it
-      if (r.done) opened = model;
+      if (r.done) { opened = model; past = []; future = []; }
+      say(r.line, r.bad ? 'bad' : r.done ? 'ok' : 'warn');
       saving = null;
-      return;
+      return r.done;
     }
     const want = toStash && meta ? wanted() : null, base = opened; // the edits this session, from what was opened
+    const safe = model.src === dest ? `${fileName(dest)} is as it was, and the edits are still here.` : 'The edits are still here.';
     let shotsNote = '';
     // a bean Save writes gets the shots of the video it now belongs to: measured first, if the comparison did not
     if (needsShots(model)) {
-      saving = { p: 0 };
+      const label = 'Measuring the shots of the video, for the beans';
+      saving = { label, p: 0, stop: () => ctrl.abort() };
       ctrl = new AbortController();
       try {
-        model = { ...model, shots: await scanShots(newBlob ?? oldBlob, { frameMs: frame(model.video.fps), signal: ctrl.signal, onProgress: (p) => (saving = { p: p / 2 }) }) };
+        model = { ...model, shots: await scanShots(newBlob ?? oldBlob, { frameMs: frame(model.video.fps), signal: ctrl.signal, onProgress: (p) => (saving = { ...saving, p }) }) };
       } catch (e) {
-        if (e.name === 'AbortError') { saving = null; return; }
+        if (e.name === 'AbortError') { saving = null; say('Cancelled. Nothing was saved.', '', safe); return false; }
         shotsNote = `The video's shots could not be measured (${e.message}), so the beans are saved without them.`;
       }
     }
-    let p;
-    try { p = plan(model, dest); } catch (e) { note = e.message; saving = null; return; }
-    saving = { p: 0 };
-    // nothing in the page may read the pack while the rename replaces it: the preview's videos are released (release
-    // below) and a comparison still running is stopped
-    ctrl?.abort();
-    pvOpen = false;
+    let p, r;
+    try { p = plan(model, dest); } catch (e) { say(`Not saved: ${why(e)}`, 'bad', safe); saving = null; return false; }
+    // nothing in the page may read the pack while the rename replaces it: EditStage lets go of its videos while saving is
+    // set, and a comparison or a strip still being filled is stopped
+    ctrl?.abort(); filling?.abort(); dropOld();
+    saving = { label: `Saving ${fileName(dest)}`, p: 0, stop: () => invoke('edit_cancel') };
     await tick();
     const { listen } = await import('@tauri-apps/api/event');
-    const off = await listen('edit-progress', (e) => (saving = { p: e.payload }));
-    try {
-      const r = await invoke('edit_save', { plan: p });
-      await load([r.path]);
-      note = [`Saved ${fileName(r.path)}.`, ...(r.notes ?? []), shotsNote].filter(Boolean).join(' ');
-      // a Stash failure leaves the saved pack as it is; both are said
-      if (want) note += ` ${(await writeToStash(base, want)).line}`;
-    } catch (e) { note = String(e?.message ?? e) + (want ? ' Stash was not updated either.' : ''); }
+    const off = await listen('edit-progress', ({ payload: x }) => (saving = { ...saving, p: x.p, label: x.step === 'check' ? `Checking ${x.name} in the new pack` : `Copying ${x.name}` }));
+    try { r = await invoke('edit_save', { plan: p }); } catch (e) {
+      const m = why(e), stopped = /^Cancelled/.test(m);
+      off();
+      saving = null;
+      say(m + (want ? ' Stash was not updated either.' : ''), stopped ? '' : 'bad', safe);
+      return false;
+    }
     off();
+    try { await load([r.path]); } catch (e) { problem = `${fileName(r.path)} was saved, but it could not be opened again: ${why(e)}`; saving = null; return true; }
+    const said = [`Saved ${fileName(r.path)}.`, ...(r.notes ?? []), shotsNote].filter(Boolean).join(' ');
+    // a Stash failure leaves the saved pack as it is; both are said
+    if (want) { saving = { label: 'Writing to Stash', p: null }; const s = await writeToStash(base, want); say(`${said} ${s.line}`, s.bad ? 'bad' : s.done ? 'ok' : 'warn'); } else say(said, 'ok');
     saving = null;
+    return true;
   }
   async function saveAs() {
-    const d = await invoke('edit_save_as', { path: model.dest }).catch((e) => { note = String(e); return null; });
+    const d = await invoke('edit_save_as', { path: model.dest }).catch((e) => { say(why(e), 'bad'); return null; });
     if (d) save(d);
   }
-  const cancel = () => { ctrl?.abort(); if (saving) invoke('edit_cancel'); };
 
-  /** Leave the editor, then run then(). With unsaved changes it asks first, in a prompt only its buttons answer; called
-   *  while the prompt is up (Esc), it dismisses the prompt and stays. */
+  // ---- leaving ----
+  /** Leave the editor, then run then(). With unsaved changes it asks first, in a dialog only its buttons answer; called
+   *  while the dialog is up (Esc), it takes the dialog away and stays. */
   export function leave(then = () => {}, label = 'Leave without saving') {
     if (saving) return;
-    if (asking) { asking = null; return; }
-    if (changed) { asking = { then, label }; return; }
+    if (leaving) { leaving = null; return; }
+    enter();
+    if (changed || encoding) { leaving = { then, label }; return; }
     go(then);
   }
   function go(then) {
-    asking = null;
+    leaving = null;
     ctrl?.abort();
     onclose();
     then();
   }
+  async function saveAndGo() { const { then } = leaving; leaving = null; if (await save()) go(then); }
+  const modal = (el) => { const was = document.activeElement; el.showModal(); return { destroy: () => was?.focus?.() }; };
   // closing the window with unsaved changes asks too: Rust holds the close while the page says there are some
-  $effect(() => { if (model) invoke('edit_unsaved', { unsaved: changed, close: false }).catch(() => {}); });
+  const unsaved = $derived(changed || typing || !!encoding);
+  $effect(() => { invoke('edit_unsaved', { unsaved, close: false }).catch(() => {}); });
   let unlisten = null;
-  import('@tauri-apps/api/event').then(({ listen }) => listen('close-asked', () => leave(() => invoke('edit_unsaved', { unsaved: false, close: true }), 'Close without saving'))).then((u) => (unlisten = u)).catch(() => {});
-  onDestroy(() => { unlisten?.(); invoke('edit_unsaved', { unsaved: false, close: false }).catch(() => {}); });
-  // ---- the preview: both videos at one moment, the new one at the old time plus the offset ----
-  let pt = $state(0), oldEl = $state(null), newEl = $state(null), pvOpen = $state(false);
-  const oldUrl = $derived(pvOpen && oldBlob ? mediaUrl(oldBlob) : '');
-  const newUrl = $derived(pvOpen && newBlob ? mediaUrl(newBlob) : '');
-  $effect(() => { const a = oldUrl, b = newUrl; return () => { freeUrl(a); freeUrl(b); }; });
-  $effect(() => {
-    const off = map?.offsetMs ?? 0, sc = map?.scale ?? 1;
-    if (oldEl) oldEl.currentTime = pt / 1000;
-    if (newEl) newEl.currentTime = Math.max(0, pt * sc + off) / 1000;
-  });
-  onDestroy(() => ctrl?.abort());
+  import('@tauri-apps/api/event').then(({ listen }) => listen('close-asked', () => { leaving = null; leave(() => invoke('edit_unsaved', { unsaved: false, close: true }), 'Close without saving'); })).then((u) => (unlisten = u)).catch(() => {});
+  onDestroy(() => { unlisten?.(); ctrl?.abort(); filling?.abort(); dropOld(); invoke('edit_unsaved', { unsaved: false, close: false }).catch(() => {}); });
 
-  // ---- the strip: the old timeline placed on the new one by the mapping; what falls outside the new video is dropped ----
-  const span = $derived.by(() => {
-    const oldMs = map?.old?.durationMs ?? model.oldVideo?.durationMs;
-    if (!map || !oldMs) return null;
-    const off = map.offsetMs || 0, od = oldMs * (map.scale ?? 1), nd = model.video.durationMs;
-    const lo = Math.min(0, off), hi = Math.max(nd, od + off), w = hi - lo || 1, pc = (t) => ((t - lo) / w) * 100;
-    return { old: [pc(off), pc(off + od)], nw: [pc(0), pc(nd)], cutL: off < 0 ? [pc(off), pc(0)] : null, cutR: od + off > nd ? [pc(nd), pc(od + off)] : null, lo, hi };
-  });
-  const matchWord = { exact: 'exact match', coarse: 'coarse match', perceptual: 'matched by shots', null: 'no match' };
-  const facts = (v) => v && [v.durationMs ? clock(v.durationMs) : null, v.fps ? fpsText(v.fps) : 'frame rate unknown', v.width ? `${v.width}x${v.height}` : null, v.size ? bytes(v.size) : null].filter(Boolean).join(' · ');
+  // ---- the picture and the tracks ----
+  let t = $state(0), pull = $state(0), pickedName = $state(''), dragging = $state(0);
+  $effect(() => { if (t > dur) t = dur; }); // a shorter video
+  const url = $derived.by(() => { const b = newBlob ?? oldBlob; return b ? mediaUrl(b) : ''; }), oldUrl = $derived(newBlob && oldBlob ? mediaUrl(oldBlob) : '');
+  $effect(() => { const a = url; return () => freeUrl(a); });
+  $effect(() => { const a = oldUrl; return () => freeUrl(a); });
+  const oldMs = $derived(map?.old?.durationMs ?? model?.oldVideo?.durationMs ?? 0);
+  const dur = $derived(model?.video?.durationMs || Math.max(1, ...scripts.map((e) => motionOf(e)?.dur ?? 0)));
+  const off = $derived((map?.offsetMs ?? 0) + pull), sc = $derived(map?.scale ?? 1);
+  const place = $derived(map?.apply ? { off, scale: sc } : { off: 0, scale: 1 }); // where the scripts play in the new video
+  const first = $derived(scripts.find((e) => !e.error)), playing = $derived(scripts.find((e) => e.name === pickedName && !e.error) ?? first);
+  const motion = $derived.by(() => { const m = playing && motionOf(playing); return m ? { name: playing.bean?.label ?? playing.name, pts: ptsOf(m), ...place } : null; });
+  const made = new WeakMap(), ptsOf = (m) => { if (!made.has(m)) made.set(m, m.K.map(([a, v]) => [a, v / 1000])); return made.get(m); };
+  const facts = (v) => (v ? [v.width && `${v.width}x${v.height}`, v.fps ? `${+(v.fps[0] / v.fps[1]).toFixed(3)} fps` : 'frame rate unknown', v.size && bytes(v.size)].filter(Boolean).join(' · ') : '');
+  const WORD = { ...MATCH, perceptual: 'match by shots' };
+  const rows = $derived(scripts.map((e) => {
+    const m = e.bean && matches.find((x) => x.name === e.name), byShot = m?.shot && map?.apply && !map.same, s = byShot ? m.shot : m?.report;
+    if (!s) return { e, ...place };
+    const hand = byShot && !s.match; // moved by an offset set by hand, which Save makes the bean's own
+    return { e, ...place, match: s.match, badge: hand ? 'moved by hand' : WORD[s.match], why: byShot ? `Covers ${Math.round(s.coverage * 100)}% of the new video. Save gives the bean its fingerprint` : m.report.text };
+  }));
+  const unfit = $derived(!!newBlob && !!map && !map.apply && rows.some((r) => r.e.bean) && rows.every((r) => !r.e.bean || r.match === null));
+  const setOffset = (ms) => edit(setMap(model, { ...map, offsetMs: Math.round(ms) }), 'offset');
+
+  // The player's keys that make sense here, as Settings has them; Ctrl+Z, Ctrl+Y and Ctrl+S everywhere but Ctrl+Z in a field
+  function onkey(e) {
+    if (!model || leaving || saving || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+    const typing = e.target.closest?.('input:not([type=checkbox], [type=range]), textarea, select'), mod = e.ctrlKey || e.metaKey, k = e.key?.toLowerCase();
+    if (mod && k === 's') { e.preventDefault(); if (e.shiftKey && !alone) saveAs(); else save(); return; }
+    if (e.key === 'Escape' && typing) { e.preventDefault(); e.stopPropagation(); typing.blur(); return; }
+    if (typing || e.altKey) return;
+    if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); redo(); return; }
+    if (mod && k === 'z') { e.preventDefault(); undo(); return; }
+    if (e.target.closest?.('button') && e.key === ' ') return;
+    const act = { play: () => stage?.toggle(), back: () => stage?.seek(t - 5000), fwd: () => stage?.seek(t + 5000), back1: () => stage?.seek(t - 1000), fwd1: () => stage?.seek(t + 1000), frameBack: () => stage?.step(-1), frame: () => stage?.step(1),
+      earlier: () => map && setOffset(map.offsetMs - 10), later: () => map && setOffset(map.offsetMs + 10) }[keymap?.get(keyName(e))];
+    if (act) { e.preventDefault(); act(); }
+  }
+  // the title is a heading that can be typed in: as wide as it is, on as many lines as it takes
+  const oneLine = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } };
 </script>
 
-<section class="edit" data-testid="edit">
-  {#if problem}
-    <p class="bad">{problem}</p>
-    <button onclick={onclose}>Back to the library</button>
-  {:else if !model}
-    <p class="empty">Reading {target.title}…</p>
-  {:else}
-    <header class="ehead">
-      <h2>{model.mode === 'stash' ? `Edit the tags of ${model.title} in Stash` : model.mode === 'pack' ? `Edit ${fileName(model.src)}` : `Make a pack from ${video ? fileName(video.path) : target.title}`}</h2>
-      {#if changed}<span class="warn" data-testid="edit-dirty">Unsaved changes</span>{/if}
-      <span class="grow"></span>
-      <button onclick={() => leave()} disabled={!!saving} title="Back to the library (Esc)" data-testid="edit-close">Close</button>
-    </header>
-    {#if asking}
-      <div class="modal">
-        <div class="ask card" role="alertdialog" aria-modal="true" aria-label="Unsaved changes" data-testid="edit-ask">
-          <span>The changes are not saved.</span>
-          <button onclick={() => go(asking.then)} data-testid="edit-discard">{asking.label}</button>
-          <!-- svelte-ignore a11y_autofocus -->
-          <button onclick={() => (asking = null)} autofocus data-testid="edit-stay">Stay</button>
-        </div>
-      </div>
+<svelte:window onkeydown={onkey} />
+
+<section class="edit" class:dropping={dragging > 0 && !alone} data-testid="edit" bind:this={root} role="presentation"
+  oninput={(e) => { if (e.target.matches('[type=text]')) typing = true; }} onfocusout={() => (typing = false)}
+  ondragenter={() => dragging++} ondragleave={() => (dragging = Math.max(0, dragging - 1))} ondrop={drop}>
+  <header>
+    <button class="icon" title="Back to the library (Esc)" aria-label="Back to the library" disabled={!!saving} onclick={() => leave()} data-testid="edit-close"><Glyph name="back" size={27} /></button>
+    <h1 data-testid="edit-head">{!model ? target.title : alone ? 'Stash scene' : model.mode === 'pack' ? file : `New pack from ${video ? fileName(video.path) : target.title}`}</h1>
+    {#if model}
+      <span class="two">
+        <button class="icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!past.length || !!saving} onclick={undo} data-testid="edit-undo"><Glyph name="undo" /></button>
+        <button class="icon" title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!future.length || !!saving} onclick={redo} data-testid="edit-redo"><Glyph name="redo" /></button>
+      </span>
     {/if}
+    <span class="tools">{@render tools?.()}</span>
+  </header>
 
-    <div class="cols">
-      <div class="col">
-        <div class="card">
-          <h3>{model.mode === 'stash' ? 'Stash scene' : 'Details'}</h3>
-          {#if model.mode === 'stash'}<p class="mono">{model.title}</p>{:else}
-          <label class="fl" for="edit-title">Title</label>
-          <input id="edit-title" class="wide" type="text" maxlength={TITLE_MAX * 2} placeholder={(video?.name ?? fileName(model.dest)).replace(/\.[^.]*$/, '')} value={model.title} aria-invalid={!!titleBad}
-            oninput={(e) => (model = setTitle(model, e.currentTarget.value))} title="Title shown on the library card and in the player instead of the video's name" data-testid="edit-title" />
-          {#if titleBad}<p class="bad small" data-testid="edit-title-error">{titleBad}</p>{/if}
+  {#if problem}
+    <div class="lost0" role="alert" data-testid="edit-lost"><h2>{target.title} cannot be edited</h2><p>{problem}</p><button onclick={onclose}>Back to the library</button></div>
+  {:else if !model}
+    <p class="lost0 dim">Reading {target.title}…</p>
+  {:else}
+    <div class="page" inert={!!saving} class:alone>
+      <div class="top1">
+        <EditStage bind:this={stage} bind:t url={url} {oldUrl} image={alone ? scene.image : ''} name={video?.name ?? ''} {off} scale={sc} {dur} oldDur={oldMs} fps={model.video?.fps} {motion} still={!!saving} bar={stageBar} />
+        <div class="about">
+          {#if alone}<h2 class="big">{model.title}</h2>
+          {:else}
+            <textarea class="big" rows="1" maxlength={TITLE_MAX * 2} placeholder={shown} aria-label="Title" aria-invalid={!!titleProblem(model.title.trim())} title="Title on the library card and in the player, {TITLE_MAX} characters at most. Without one the video's name is shown" value={model.title}
+              oninput={(e) => edit(setTitle(model, e.currentTarget.value.replace(/\s*\n\s*/g, ' ')), 'title')} onblur={() => (run = '')} onkeydown={oneLine} data-testid="edit-title"></textarea>
+            {#if titleProblem(model.title.trim())}<p class="bad" role="alert" data-testid="edit-title-error">{titleProblem(model.title.trim())}</p>{/if}
           {/if}
-          <label class="fl" for="edit-artist">{model.mode === 'stash' ? 'Studio' : 'Artist'}</label>
-          <input id="edit-artist" class="wide" type="text" maxlength={TITLE_MAX * 2} value={model.artist} aria-invalid={!!artistBad}
-            oninput={(e) => (model = setDetail(model, 'artist', e.currentTarget.value))} title={scene ? 'Who made the video; in Stash, the scene\'s studio' : 'Who made the video: an animator or a studio'} data-testid="edit-artist" />
-          {#if artistBad}<p class="bad small">{artistBad}</p>{/if}
-          {@render chips('tags', 'Tags', 'Tags', 'Add a tag: Enter or comma')}
-          {@render chips('characters', model.mode === 'stash' ? 'Performers' : 'Characters', 'Who is in the video', 'Add a character: Enter or comma')}
-          {#if model.mode !== 'stash'}<p class="hint">Written into the pack's manifest (paw.json), never into a bean. The title and artist take {TITLE_MAX} characters at most; 64 tags and 64 characters at most, each up to 64 characters. None can hold a link. An empty title shows the video's name.</p>{/if}
-          {#if scene && model.mode !== 'stash'}
-            <label class="row"><input type="checkbox" bind:checked={toStash} data-testid="edit-to-stash" /> Also update Stash</label>
-            <p class="hint">This pack is the same video as the Stash scene {scene.title}. With this on, Save also sends the edits made here to that scene: tags and characters (its performers) added or removed, and the artist as its studio if you changed it. Nothing else in Stash is touched.</p>
-          {/if}
-          {#if diff}{@render stashChanges()}{/if}
-          {#if stashNote && !diff}<p class="warn small">{stashNote}</p>{/if}
+          <div class="rows">
+            <span>{alone ? 'Studio' : 'Artist'}</span>
+            <Names one id="edit-artist" label={alone ? 'Studio' : 'Artist'} what="artist" tip="Who made the video: an animator or a studio" value={model.artist} names={known.artist} onchange={detail('artist')} problem={artistProblem(model.artist.trim())} />
+            <span>{alone ? 'Performers' : 'Characters'}</span>
+            <Names id="edit-characters" label={alone ? 'Performers' : 'Characters'} what="character" tip="Who is in it" value={model.characters} names={known.characters} onchange={detail('characters')} problem={chipsProblem(model.characters, 'character')} />
+            <span>Tags</span>
+            <Names id="edit-tags" label="Tags" what="tag" tip="Enter or a comma adds one" value={model.tags} names={known.tags} onchange={detail('tags')} problem={chipsProblem(model.tags)} />
+          </div>
+          {#if scene}<EditStash {scene} {alone} bind:on={toStash} bind:create {diff} note={stashNote} />{/if}
         </div>
-
-        {#if model.mode !== 'stash'}
-        <div class="card">
-          <h3>Video</h3>
-          {#if video}
-            <p><span class="mono">{video.name}</span>{#if video.picked && video.picked !== video.name}{' '}<span class="dim">({video.encoder ? `re-encoded from ${video.picked} with ${video.encoder}` : `from ${video.picked}`})</span>{/if}</p>
-            <p class="dim" data-testid="edit-video">{facts(model.video)}</p>
-          {:else}<p class="empty">The pack has no video.</p>{/if}
-          {#if model.mode === 'pack'}
-            <button onclick={link} disabled={!!aligning || !!saving || !!encoding} title="Replace the pack's video with another file; the scripts can be moved to fit it" data-testid="edit-link">Link a new video…</button>
-          {/if}
-          {#if encoding}
-            <div class="prog"><span style:width="{encoding.p * 100}%"></span></div>
-            <p class="dim" data-testid="edit-encoding">Re-encoding with {encInfo?.encoder}: {Math.round(encoding.p * 100)}%{encoding.speed ? `, ${encoding.speed}x real time` : ''}{encoding.leftMs != null ? `, about ${clock(encoding.leftMs)} left` : ''} <button class="small" onclick={() => invoke('encode_cancel')} data-testid="edit-encode-cancel">Cancel</button></p>
-          {:else if encodeFrom && encInfo}
-            <div class="enc" data-testid="edit-encode-offer">
-              <p class="warn">The frame rate of a webm or mkv can't be read here, so the beans can't be matched against it and the scripts can't be moved onto it.</p>
-              {#if !encInfo.ffmpeg}
-                <p class="dim">Re-encoding needs ffmpeg on the PATH. Without it the video stays as it is, and the offset is set by hand.</p>
-              {:else if !encInfo.encoder}
-                <p class="dim">ffmpeg has no AV1 or HEVC encoder that works on this PC, so the video can't be re-encoded. It stays as it is, and the offset is set by hand.</p>
-              {:else}
-                <p class="dim">Re-encoding makes an MP4 copy with {encInfo.encoder} ({encInfo.codec}) at the same size and frame times, and the beans are matched against that. {encInfo.encoder === 'libsvtav1' ? 'libsvtav1 is the software encoder, used because no hardware AV1 or HEVC encoder works here. It runs on the CPU at below normal priority, so it is slower and keeps the CPU busy until it is done.' : `${encInfo.encoder} runs on the graphics card's video encoder, at below normal priority.`} The time left is shown while it runs. Your {encodeFrom.name} is left as it is; the MP4 goes into the pack on Save, and is deleted if you close without saving.</p>
-                <button onclick={encode} disabled={!!aligning || !!saving} title="Encode a copy of the video to MP4 with {encInfo.encoder}, for the pack in place of {encodeFrom.name}" data-testid="edit-encode">Re-encode to MP4 ({encInfo.codec})</button>
-              {/if}
-            </div>
-          {/if}
-          {#if aligning}
-            <div class="prog"><span style:width="{aligning.p * 100}%"></span></div>
-            <p class="dim">Finding where the scripts land in the new video: {Math.round(aligning.p * 100)}% <button class="small" onclick={cancel}>Cancel</button></p>
-          {:else if map}
-            <div class="align" data-testid="edit-align" data-offset={map.offsetMs} data-confidence={map.confidence}>
-              {#if map.same}
-                <p data-testid="edit-same">The MP4 was made from this video with the same frames at the same times, so the scripts are moved onto it at offset 0 and scale 1.{map.found != null ? ` The shot comparison put it at ${map.found} ms, with confidence ${map.confidence}.` : ' The shot comparison found no matching cuts to check it by.'}</p>
-              {:else if map.found == null}
-                <p class="warn">No shot of the old video was found in the new one, so there is no offset to go by. If it is the same video, set the offset by hand and check it in the preview.</p>
-              {:else}
-                <p>{map.found === 0 ? 'The videos start at the same moment.' : map.found > 0 ? `The new video has ${clock(map.found)} (${map.found} ms) before the old one's start.` : `The new video starts ${clock(-map.found)} (${-map.found} ms) into the old one.`}</p>
-                <p class:ok={map.match} class:warn={!map.match}>Confidence {map.confidence}{map.old ? `, from ${map.old.shots.cuts.length - 1} cuts in the old video and ${map.new.shots.cuts.length - 1} in the new one` : ''}.{map.match ? '' : ' That is low, so the offset is a guess. Check it in the preview, set it by hand, or link the video without moving the scripts.'}</p>
-                {#if map.scale !== 1}
-                  <p data-testid="edit-scale">The new video runs {Math.abs((map.scale - 1) * 100).toFixed(2)}% {map.scale > 1 ? 'slower' : 'faster'} than the old one (scale {map.scale}), as a re-encode at another frame rate does. Moving maps every time by the scale too, so the ends don't drift.</p>
-                {/if}
-              {/if}
-              {#if span}
-                <div class="tl" title="The old video placed on the new one by the offset. Red is outside the new video and is dropped">
-                  <span class="lab dim">Old</span><div class="bar"><span class="seg old" style:left="{span.old[0]}%" style:width="{span.old[1] - span.old[0]}%"></span>{#if span.cutL}<span class="seg cut" style:left="{span.cutL[0]}%" style:width="{span.cutL[1] - span.cutL[0]}%"></span>{/if}{#if span.cutR}<span class="seg cut" style:left="{span.cutR[0]}%" style:width="{span.cutR[1] - span.cutR[0]}%"></span>{/if}</div>
-                  <span class="lab dim">New</span><div class="bar"><span class="seg nw" style:left="{span.nw[0]}%" style:width="{span.nw[1] - span.nw[0]}%"></span></div>
-                </div>
-              {/if}
-              <div class="row">
-                <label><input type="checkbox" checked={map.apply} onchange={(e) => (model = setMap(model, { ...map, apply: e.currentTarget.checked }))} data-testid="edit-apply" /> Move the scripts onto the new video</label>
-                <label title="New video time minus old video time × scale">Offset, ms <input type="number" step="1" value={map.offsetMs} onchange={(e) => (model = setMap(model, { ...map, offsetMs: Math.round(Number(e.currentTarget.value) || 0) }))} data-testid="edit-offset" /></label>
-                {#if map.found != null && map.offsetMs !== map.found}<button class="small" onclick={() => (model = setMap(model, { ...map, offsetMs: map.found }))}>Use the offset found</button>{/if}
-              </div>
-              <p class="hint">Moving maps every time to new = old × scale + offset, drops the points outside the new video and gives each bean the new video's fingerprint and shots. Without it the scripts are kept as they are.</p>
-              {#if map.apply}
-                <ul class="m" data-testid="edit-dropped">
-                  {#each moves.list as x}<li class:warn={x.dropped}>{x.name}: {x.dropped ? `${x.dropped} of ${x.total} points fall outside the new video and are dropped.` : `all ${x.total} points kept.`}</li>{/each}
-                </ul>
-              {/if}
-              <details bind:open={pvOpen}>
-                <summary>Preview</summary>
-                {#if pvOpen}<div class="pv">
-                  <figure><!-- svelte-ignore a11y_media_has_caption --><video bind:this={oldEl} use:release src={oldUrl} muted preload="auto"></video><figcaption class="dim">Old, {clock(pt)}</figcaption></figure>
-                  <figure><!-- svelte-ignore a11y_media_has_caption --><video bind:this={newEl} use:release src={newUrl} muted preload="auto"></video><figcaption class="dim">New, {clock(Math.max(0, pt * (map.scale ?? 1) + (map.offsetMs || 0)))}</figcaption></figure>
-                </div>{/if}
-                <input class="wide" type="range" min="0" max={model.oldVideo?.durationMs ?? 0} step="40" bind:value={pt} title="Old video time; the new video shows the same moment through the mapping" />
-              </details>
-            </div>
-          {/if}
-        </div>
-
-        {/if}
-        {#if others.length}
-          <div class="card">
-            <h3>Kept as they are</h3>
-            <ul class="m">{#each others as e}<li><span class="mono">{e.name}</span> <span class="dim">({e.role}{e.size != null ? `, ${bytes(e.size)}` : ''})</span></li>{/each}</ul>
+        {#if !alone && (reading || encoding || aligning || map || (encodeFrom && encInfo))}<div class="now0">
+        {#if reading}<div class="note0"><Progress label="Reading {reading}" /></div>
+        {:else if encoding}<div class="note0"><Progress label="Re-encoding {encodeFrom?.name} with {encInfo?.encoder}" p={encoding.p} detail={encoding.speed ? `${encoding.speed}x real time` : ''} leftMs={encoding.leftMs} oncancel={() => invoke('encode_cancel')} data-testid="edit-encoding" /></div>
+        {:else if encodeFrom && encInfo}
+          <div class="note0 warn0" data-testid="edit-encode-offer">
+            <p>The frame rate of a {encodeFrom.name.split('.').pop().toLowerCase()} can't be read, so the scripts can't be matched to it or moved onto it.{!encInfo.ffmpeg ? ' Re-encoding it needs ffmpeg on the PATH.' : !encInfo.encoder ? ' ffmpeg has no AV1 or HEVC encoder that works on this PC to re-encode it.' : ''}</p>
+            {#if encInfo.encoder}<button onclick={encode} disabled={!!aligning} data-testid="edit-encode"
+              title="Encode an MP4 copy with {encInfo.encoder}{encInfo.encoder === 'libsvtav1' ? ', in software on the CPU,' : ''} at the same size and frame times. {encodeFrom.name} is not changed">Re-encode to MP4 ({encInfo.codec})</button>{/if}
           </div>
         {/if}
+        {#if aligning}<div class="note0"><Progress label="Finding where the shots of the old video are in the new one" p={aligning.p} oncancel={stopAlign} data-testid="edit-aligning" /></div>
+        {:else if map}<EditSwap map={pull ? { ...map, offsetMs: off } : map} {oldMs} newMs={dur} frameMs={frame(model.video.fps)} dropped={moves.list} scripts={scripts.length} onmap={(m, key) => edit(setMap(model, m), key)} onkeep={() => edit(keepVideo(model, opened))} onagain={() => (model = setMap(model, null))} keepText="Put {opened.entries.find((e) => e.role === 'video')?.name ?? 'the old video'} back; the scripts are as they were" />{/if}
+        </div>{/if}
       </div>
 
-      {#if model.mode !== 'stash'}
-      <div class="col">
-        <div class="card">
-          <h3>Beans</h3>
-          {#each beans as e (e.name)}
-            {@const m = matches.find((x) => x.name === e.name)}
-            {@const shown = m?.shot && map?.apply && !map.same ? m.shot : m?.report}
-            <div class="ent" data-testid="edit-bean" data-name={e.name} data-match={shown ? String(shown.match) : null}>
-              <div class="erow">
-                <span class="mono name">{e.name}</span>
-                {#if e.error}<span class="bad">{e.error}</span>{:else if shown}<span class:ok={shown.match} class:warn={!shown.match}>{matchWord[shown.match]}</span>{/if}
-                <button class="small" title="Take this bean out of the pack" onclick={() => (model = removeEntry(model, e.name))}>Remove</button>
-              </div>
-              {#if e.bean}
-                {#if e.bean.signature}<p class="dim">Signed, so it is not edited here.</p>
-                {:else}
-                  <div class="fields">
-                    <label>Label <input type="text" maxlength="64" value={e.bean.label ?? ''} title="What this bean is, for a list. 64 characters at most" onchange={(ev) => bean(e.name, 'label', ev.currentTarget.value)} data-testid="edit-label" /></label>
-                    <label>Author <input type="text" maxlength="64" value={e.bean.author ?? ''} title="Who made it. 64 characters at most" onchange={(ev) => bean(e.name, 'author', ev.currentTarget.value)} /></label>
-                  </div>
-                {/if}
-                {#if m?.report}<p class="dim small" data-testid="edit-match">{m.report.text}</p>{/if}
-                {#if m?.shot && map?.apply}<p class="dim small">Through the mapping it covers {Math.round(m.shot.coverage * 100)}% of the new video{m.shot.gaps.length ? `; no motion for ${m.shot.gaps.map(([a, b]) => `${clock(a)} to ${clock(b)}`).join(' and ')}` : ''}.</p>{/if}
-              {/if}
-            </div>
-          {:else}
-            <p class="empty">No bean. A .paw needs one.</p>
-          {/each}
-          <div class="row">
-            <button onclick={addFiles} disabled={!!saving} title="Add .bean and .funscript files; a file with a name the pack has replaces it" data-testid="edit-add">Add beans or funscripts…</button>
-            {#if !beans.length && scripts.length}<button onclick={makeBean} title="Make one bean from the funscripts, a channel per axis, fingerprinted to the video" data-testid="edit-makebean">Make a bean from the funscripts</button>{/if}
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>Funscripts</h3>
-          {#each scripts as e (e.name)}
-            <div class="erow ent">
-              <span class="mono name">{e.name}</span>
-              {#if e.error}<span class="bad">{e.error}</span>{:else}<span class="dim">{e.script.actions.length} points</span>{/if}
-              <button class="small" title="Take this funscript out of the pack" onclick={() => (model = removeEntry(model, e.name))}>Remove</button>
-            </div>
-          {:else}
-            <p class="empty">No funscript. A .paw needs one, for players that do not read beans.</p>
-          {/each}
-        </div>
-      </div>
+      {#if !alone}
+        <EditTracks {t} {dur} oldDur={oldMs} film={newBlob ?? oldBlob ? filmFor(newBlob ?? oldBlob) : null} was={!newBlob ? null : oldBlob ? filmFor(oldBlob) : map?.old ? { frames: [] } : null} {ver} {map} bind:pull {rows} others={model.entries.filter((e) => !e.kind && e.role !== 'video')}
+          picked={playing?.name} facts={facts(model.video)} oldFacts={facts(model.oldVideo)} scenes={!!video} {head}
+          onseek={(ms) => (stage ? stage.seek(ms) : (t = ms))} onpull={setOffset} onpick={(n) => (pickedName = n)} onname={rename} onbean={bean} onmove={(n, i) => edit(moveEntry(model, n, i), `move ${n}`)} onremove={(n) => edit(removeEntry(model, n))} onreplace={replace} />
       {/if}
     </div>
 
-    <footer class="card foot">
-      {#if why.length}<ul class="m warn" data-testid="edit-problems">{#each why as w}<li>{w}</li>{/each}</ul>{/if}
-      {#if saving}
-        <div class="prog"><span style:width="{saving.p * 100}%"></span></div>
-        <p>Saving: {Math.round(saving.p * 100)}% <button class="small" onclick={cancel}>Cancel</button></p>
+    <footer>
+      {#if saving}<Progress label={saving.label} p={saving.p} oncancel={saving.stop} data-testid="edit-saving" />
       {:else}
-        <div class="row">
-          <button class="primary" disabled={why.length > 0 || !!aligning || !!encoding || (model.mode === 'stash' && (!diff || sameInStash(diff)))} onclick={() => save()} title={model.mode === 'stash' ? 'Write the tags, studio and performers to the scene in Stash' : model.mode === 'pack' ? 'Write the pack in place of this one' : `Write ${fileName(model.dest)} beside the video`} data-testid="edit-save">Save</button>
-          {#if model.mode !== 'stash'}<button disabled={why.length > 0 || !!aligning || !!encoding} onclick={saveAs} title="Write the pack to a file you pick">Save as…</button>{/if}
+        <div class="state">
+          {#if note}<p class="says0 {note.kind}" role={note.kind === 'bad' ? 'alert' : 'status'} data-testid="edit-note">{note.text}{#if note.safe}{' '}<span class="dim">{note.safe}</span>{/if}</p>{/if}
+          {#if wrong.length}<ul class="warn" data-testid="edit-problems">{#each wrong as w}<li>{w}</li>{/each}</ul>
+          {:else if list.length}<ul class="list" aria-label="Unsaved changes" data-testid="edit-dirty">{#each list as l}<li title={l}>{l}</li>{/each}{#if unfit}<li class="unfit">No bean matches the new video</li>{/if}</ul>
+          {:else if !note}<p class="dim">{alone ? 'Only the tags, studio and performers can be edited here.' : 'No changes'}</p>{/if}
         </div>
-        <p class="hint">{model.mode === 'stash' ? 'Save writes only the scene\'s tags, studio and performers in Stash. No file is written.' : model.mode === 'pack'
-          ? `Save writes the new pack to a temp file beside ${fileName(model.src)}, reads it back to check it, then renames it over ${fileName(model.src)}. If anything fails, ${fileName(model.src)} is left as it was. There is no backup copy.`
-          : `Save writes ${fileName(model.dest)} beside the video, and never replaces a file that is there already; Save as can.`}</p>
+        <span class="two">
+          {#if !alone}<button disabled={wrong.length > 0 || !!aligning || !!encoding || !!reading} onclick={saveAs} title="Write the pack to another file (Ctrl+Shift+S)" data-testid="edit-save-as">Save as…</button>{/if}
+          <button class="go" disabled={!canSave} onclick={() => save()} data-testid="edit-save"
+            title={alone ? 'Write the edits to the scene in Stash. No file is written' : model.mode === 'pack' ? `Write the new pack beside ${file}, check it, then put it in its place (Ctrl+S). There is no backup copy` : `Write ${file} beside the video (Ctrl+S). A file that is there already is not replaced`}>Save</button>
+        </span>
       {/if}
-      {#if note}<p class="note" data-testid="edit-note">{note}</p>{/if}
     </footer>
+  {/if}
+
+  {#if leaving}
+    <dialog use:modal oncancel={(e) => { e.preventDefault(); leaving = null; }} onkeydown={(e) => e.key === 'Escape' && e.stopPropagation()} aria-labelledby="edit-ask" data-testid="edit-ask">
+      <h2 id="edit-ask">{changed ? `${count(list.length, 'change')} not saved` : 'The re-encode is not finished'}</h2>
+      <ul>{#each list as l}<li>{l}</li>{/each}{#if encoding}<li>The re-encode stops and its MP4 is deleted</li>{/if}</ul>
+      <div class="two">
+        <!-- svelte-ignore a11y_autofocus -->
+        <button onclick={() => (leaving = null)} autofocus data-testid="edit-stay">Stay</button>
+        <button class="stop" onclick={() => go(leaving.then)} data-testid="edit-discard">{leaving.label}</button>
+        {#if canSave}<button class="go" onclick={saveAndGo} data-testid="edit-save-go">Save, then {leaving.label.startsWith('Close') ? 'close' : 'leave'}</button>{/if}
+      </div>
+    </dialog>
   {/if}
 </section>
 
-{#snippet chips(key, label, tip, placeholder)}
-  <span class="fl">{label}</span>
-  <div class="chips" title={tip} data-testid="edit-{key}">
-    {#each model[key] as c (c)}<span class="chip" data-testid="edit-chip">{c}<button class="bare" title="Remove {c}" aria-label="Remove {c}" onclick={() => (model = setDetail(model, key, model[key].filter((x) => x !== c)))}>×</button></span>{/each}
-    <input type="text" {placeholder} aria-label={label} aria-invalid={!!chipBad[key]} onkeydown={(e) => chipKey(e, key)} oninput={(e) => chipInput(e, key)}
-      onblur={(e) => e.currentTarget.value.trim() && addTyped(key, e.currentTarget)} data-testid="edit-{key}-in" />
-  </div>
-  {#if chipBad[key] || chipsProblem(model[key], what[key])}<p class="bad small" data-testid="edit-{key}-error">{chipBad[key] || chipsProblem(model[key], what[key])}</p>{/if}
+{#snippet stageBar()}
+  {#if model.mode === 'pack'}<button class="swapb" onclick={link} disabled={!!aligning || !!encoding || !!reading} title="Put another file in place of the video. The scripts can be moved to fit it" data-testid="edit-link">{video ? 'Swap video…' : 'Add a video…'}</button>{/if}
 {/snippet}
-
-{#snippet stashChanges()}
-  {@const list = (l) => l.join(', ')}
-  <div class="stashd" data-testid="edit-stash-diff">
-    {#if sameInStash(diff)}<p class="dim small">Stash already has these, so Save sends nothing to it.</p>
-    {:else}
-      <p class="small">What Save changes in Stash:</p>
-      <ul class="m small">
-        {#if diff.tags.add.length}<li>Tags added: {list(diff.tags.add)}</li>{/if}
-        {#if diff.tags.remove.length}<li>Tags removed: {list(diff.tags.remove)}</li>{/if}
-        {#if diff.studio}<li>Studio: {diff.studio.to ? `${diff.studio.to}${diff.studio.from ? `, was ${diff.studio.from}` : ''}` : `none, was ${diff.studio.from}`}</li>{/if}
-        {#if diff.performers.add.length}<li>Performers added: {list(diff.performers.add)}</li>{/if}
-        {#if diff.performers.remove.length}<li>Performers removed: {list(diff.performers.remove)}</li>{/if}
-      </ul>
-      {#if missing.length}
-        <p class="warn small" data-testid="edit-stash-missing">Stash has no {list(missing)}.</p>
-        <label class="row small"><input type="checkbox" bind:checked={create} data-testid="edit-stash-create" /> Create missing tags/studio/performers in Stash</label>
-        {#if !create}<p class="hint">Off, these are left out of the Stash write.</p>{/if}
-      {/if}
-    {/if}
+{#snippet head()}
+  <div class="head1">
+    <h2>Scripts <b>{scripts.length}</b></h2>
+    {#if !scripts.some((e) => e.bean) && scripts.length}<button onclick={makeBean} title="Make one bean from the funscripts, a channel per axis, with the video's fingerprint" data-testid="edit-makebean">Make a bean from them</button>{/if}
+    <button onclick={addFiles} title="Add .bean and .funscript files, or drop them here. One with a name the pack has replaces it" data-testid="edit-add">Add files…</button>
   </div>
 {/snippet}
 
 <style>
-  .edit { flex: 1; min-height: 0; overflow-y: auto; padding: 1rem; display: flex; flex-direction: column; gap: .8rem; }
-  .ehead { display: flex; align-items: center; gap: 1rem; }
-  .ehead h2 { font-size: 1rem; font-weight: 500; color: var(--tx-hi); overflow-wrap: anywhere; }
-  .grow { flex: 1; }
-  .modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgb(0 0 0 / .55); }
-  .ask { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; border-color: var(--warn); }
-  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr)); gap: .8rem; align-items: start; }
-  .col { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
-  h3 { font-size: .8rem; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--tx-mut); margin-bottom: .5rem; }
-  .card > p + p, .card > p + button, .align > * + * { margin-top: .4rem; }
-  input[type=text] { background: var(--bg-sunken); border: 1px solid var(--line-2); padding: .3rem .5rem; min-width: 0; }
-  input[type=text]:focus { border-color: var(--reality); outline: none; }
-  .wide { width: 100%; }
-  .fl { display: block; font-size: .8rem; color: var(--tx-mut); margin: .55rem 0 .15rem; }
-  .fl:first-of-type { margin-top: 0; }
-  .chips { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; background: var(--bg-sunken); border: 1px solid var(--line-2); padding: .2rem .3rem; }
-  .chips:focus-within { border-color: var(--reality); }
-  .chips input[type=text] { flex: 1 1 8rem; border: 0; background: none; padding: .1rem .2rem; }
-  .chip { display: inline-flex; align-items: center; gap: .25rem; padding-left: .45rem; font-size: .8rem; line-height: 1.5; background: var(--bg-raised); border: 1px solid var(--line-2); color: var(--tx-hi); }
-  .chip button { border: 0; border-left: 1px solid var(--line-1); background: none; padding: 0 .35rem; color: var(--tx-mut); }
-  .chip button:hover { color: var(--bad); }
-  .stashd { margin-top: .6rem; padding-top: .5rem; border-top: 1px solid var(--line-1); }
-  .hint { color: var(--tx-ghost); font-size: .8rem; margin-top: .35rem; }
-  .small { font-size: .68rem; min-height: 1.8rem; padding: 0 .6rem; }
-  .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; margin-top: .6rem; }
-  .row input[type=number] { width: 7rem; margin-left: .3rem; }
-  .ent { padding: .45rem 0; border-top: 1px solid var(--line-1); }
-  .ent:first-of-type { border-top: 0; }
-  .erow { display: flex; gap: .8rem; align-items: center; }
-  .erow .name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--tx-hi); }
-  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: .4rem 0 .2rem; }
-  .fields label { display: flex; flex-direction: column; gap: .15rem; font-size: .8rem; color: var(--tx-mut); }
-  p.small { font-size: .8rem; margin-top: .2rem; }
-  .prog { height: 4px; background: var(--bg-sunken); margin-top: .5rem; overflow: hidden; }
-  .prog span { display: block; height: 100%; background: var(--reality); box-shadow: 0 0 8px var(--reality); transition: width .2s linear; }
-  .enc { margin-top: .6rem; }
-  .enc > * + * { margin-top: .4rem; }
-  .tl { display: grid; grid-template-columns: 2.5rem 1fr; gap: .25rem .5rem; align-items: center; margin-top: .6rem; font-size: .8rem; }
-  .bar { position: relative; height: .7rem; background: var(--bg-sunken); }
-  .seg { position: absolute; top: 0; bottom: 0; }
-  .seg.old { background: var(--intent); }
-  .seg.nw { background: var(--reality); }
-  .seg.cut { background: var(--bad); }
-  .pv { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin: .5rem 0; }
-  .pv figure { margin: 0; }
-  .pv video { width: 100%; aspect-ratio: 16 / 9; flex: none; }
-  .foot { position: sticky; bottom: 0; box-shadow: 0 -8px 16px rgb(0 0 0 / .4); }
-  .foot .row { margin-top: 0; }
-  .primary { border-color: var(--reality); color: var(--tx-hi); padding: .35rem 1.4rem; }
-  button:disabled { opacity: .45; cursor: default; }
-  .note { margin-top: .4rem; color: var(--tx-hi); }
-  @media (prefers-reduced-motion: no-preference) { .edit { animation: e-in .2s ease-out; } }
-  @keyframes e-in { from { opacity: 0; transform: translateY(4px); } }
+  .edit { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .dropping { outline: 2px dashed var(--highlight); outline-offset: -.5rem; }
+  header { display: flex; align-items: center; gap: .6rem; padding: .7rem 16px .6rem 8px; }
+  h1 { flex: 1; min-width: 0; font-size: 1.05rem; font-weight: 500; color: var(--tx-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .two { display: flex; gap: .4rem; }
+  .tools { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .page { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 1.2rem; display: flex; flex-direction: column; gap: 1rem; transition: opacity .12s; }
+  .page[inert] { opacity: .55; }
+  .top1 { display: grid; grid-template: auto 1fr / minmax(0, 1fr) clamp(20rem, 32vw, 34rem); gap: 1.1rem 1.6rem; align-items: start; }
+  .top1 > :global(.stage0) { grid-row: 1 / 3; align-self: stretch; display: flex; flex-direction: column; }
+  .now0 { display: grid; gap: .6rem; min-width: 0; container-type: inline-size; }
+  .about { display: grid; gap: 1rem; min-width: 0; }
+  .big { display: block; width: 100%; margin: 0; padding: 0 0 .25rem; border: 0; border-bottom: 1px solid transparent; background: none; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; font: 800 expanded clamp(1.3rem, 2vw, 1.9rem)/1.2 Archivo, 'Arial Black', sans-serif; letter-spacing: -.01em; color: var(--tx-hi); }
+  textarea.big:hover { border-color: var(--line-4); }
+  textarea.big:focus { outline: none; border-color: var(--highlight); }
+  textarea.big[aria-invalid=true] { border-color: var(--bad); }
+  .big::placeholder { color: var(--tx-ghost); }
+  .rows { display: grid; grid-template-columns: 5.6rem minmax(0, 1fr); gap: .5rem .4rem; }
+  .rows > span { color: var(--tx-mut); font-size: .9rem; line-height: 2.2rem; }
+  .swapb { margin-left: auto; }
+  .note0 { padding: .7rem 1rem; background: var(--bg-card); }
+  .warn0 { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.5rem; box-shadow: inset 4px 0 var(--warn); color: var(--tx-hi); }
+  .warn0 p { flex: 1 1 24rem; }
+  .head1 { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: 1rem 0 .5rem; }
+  .head1 h2 { margin-right: auto; font: 500 .72rem/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--tx-mut); }
+  .head1 b { font-weight: 500; color: var(--tx-hi); }
+  footer { display: flex; align-items: center; gap: .6rem 1.5rem; min-height: 3.9rem; padding: .6rem 16px; border-top: 1px solid var(--line-2); background: var(--bg); }
+  footer > :global(.prog) { flex: 1; }
+  footer .go { min-width: 7rem; }
+  .state { flex: 1; min-width: 0; display: grid; gap: .3rem; max-height: 6.5rem; overflow-y: auto; }
+  .says0 { color: var(--tx-hi); overflow-wrap: anywhere; }
+  .says0.ok::before { content: '\2713\00a0'; color: var(--reality); }
+  .says0.ok, .says0.warn, .says0.bad { color: var(--tx-hi); }
+  .says0.warn::before, .says0.bad::before { content: ''; display: inline-block; width: .55rem; height: .55rem; margin-right: .5rem; background: var(--warn); }
+  .says0.bad::before { background: var(--bad); }
+  footer ul { display: flex; flex-wrap: wrap; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+  .list li { max-width: 26rem; padding: .2rem .55rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--bg-card); box-shadow: inset 2px 0 var(--highlight); font-size: .85rem; color: var(--tx-hi); }
+  .list .unfit { box-shadow: inset 2px 0 var(--warn); color: var(--warn); }
+  ul.warn { gap: .2rem 1.2rem; }
+  .lost0 { margin: auto; display: grid; justify-items: center; gap: .9rem; padding: 2rem; text-align: center; }
+  .lost0 h2 { font-size: 1.3rem; font-weight: 500; color: var(--tx-hi); overflow-wrap: anywhere; }
+  .alone .top1 { max-width: 100rem; }
+  .alone :global(.film0) { height: auto; aspect-ratio: 16 / 9; max-height: 74vh; }
+  dialog { width: min(34rem, calc(100vw - 2rem)); padding: 1.4rem 1.5rem; color: var(--tx); background: var(--bg-raised); border: 1px solid var(--line-3); }
+  dialog::backdrop { background: rgb(0 0 0 / .55); }
+  dialog h2 { font-size: 1.25rem; font-weight: 500; color: var(--tx-hi); }
+  dialog ul { max-height: 40vh; overflow-y: auto; margin: .7rem 0 1.3rem; padding: 0; list-style: none; line-height: 1.7; overflow-wrap: anywhere; }
+  dialog .two { flex-wrap: wrap; justify-content: flex-end; }
+  @media (max-width: 1150px) { .top1 { grid-template: auto auto / minmax(0, 1fr) minmax(17rem, 38%); gap: .6rem 1rem; } .top1 > :global(.stage0) { grid-row: 1; } .now0 { grid-column: 1 / -1; } }
+  @media (max-width: 700px) {
+    .top1 { grid-template: none / minmax(0, 1fr); gap: .6rem; }
+    .top1 > :global(.stage0) { grid-row: auto; }
+    header { flex-wrap: wrap; } .tools { order: 1; width: 100%; padding-left: 8px; }
+    footer { flex-wrap: wrap; } .state { flex: 1 1 100%; max-height: 3.6rem; } footer .two { flex: 1; } footer .two button { flex: 1; }
+  }
 </style>

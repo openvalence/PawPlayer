@@ -2,26 +2,52 @@
   // The player's one timeline. The script's speed is its body (lib/dither.js): lit ahead of the playhead, thin where it was played.
   // Both states are drawn once and the lit one is clipped at the playhead, so nothing is redrawn while the video plays.
   // Another script's speeds take over from the last one's within 160 ms. Hovering shows the frame at that point, from a
-  // second, muted <video> that is made at the first hover.
+  // second, muted <video> that is made at the first hover. The wheel shows a part of the film (win), as close as 10 s, and that
+  // part goes on with the playhead; under it a thin line is the whole film.
   import { drawStrip } from './lib/dither.js';
   import { dithered } from './lib/look.js';
-  import { heatColor, sectionTip, hms, speedWord } from './lib/play.js';
+  import { heatBuckets, heatColor, sectionTip, hms, speedWord } from './lib/play.js';
   import { release } from './lib/file.js';
-  /** marks: the marked moments, ms; loop: {a, b} in ms, b null until it is set. buckets: the speeds over the video's length; lanes: sectionLanes(); film: the address the frame comes from, '' for
-   *  none; onscrub(ms, released) for a press, a drag and the release. */
-  let { buckets, lanes, t, dur, film = '', loop = null, marks = [], onscrub } = $props();
-  const H = 57, SETTLE = 160;
-  let w = $state(0), lit, thin, shown = [];
+  /** marks: the marked moments, ms; loop: {a, b} in ms, b null until it is set. K: the channel, buckets: its speeds over the video's length; lanes:
+   *  the chapters (play.js chaptersOf) through sectionLanes(); film: the address the frame comes from, '' for none; onscrub(ms, released) for a press,
+   *  a drag and the release; ongo(ms): a chapter was pressed. */
+  let { K, buckets, lanes, t, dur, film = '', loop = null, marks = [], onscrub, ongo } = $props();
+  const H = 57, SETTLE = 160, NEAREST = 10000, LONG = 600000;
+  let w = $state(0), lit, thin, shown = [], shownWin = null;
+
+  // ---- the part that shows ----
+  let win = $state.raw(null); // [from, to] in ms, or null for the whole film
+  const a = $derived(win ? win[0] : 0), span = $derived(win ? win[1] - win[0] : dur);
+  const X = (ms) => ((ms - a) / span) * 100, now = $derived(Math.min(100, Math.max(0, X(t))));
+  const speeds = $derived(win ? heatBuckets(K, span, 600, a) : buckets);
+  function show(from, len) {
+    if (len >= dur * 0.98) { win = null; return; }
+    from = Math.min(dur - len, Math.max(0, from));
+    win = [from, from + len];
+  }
+  $effect(() => { dur; win = null; });
+  // the playhead leaves it: the next part, or the one it went to
+  $effect(() => { if (win && !down && at === null && (t < win[0] || t >= win[1])) show(t - span * (t >= win[1] && t < win[1] + 1000 ? 0.04 : 0.4), span); });
+  function wheel(e) {
+    e.preventDefault();
+    const by = (e.deltaMode ? 33 : 1), u = (e.clientX - e.currentTarget.getBoundingClientRect().left) / w;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { if (win) show(a + (e.deltaX * by * span) / w, span); return; }
+    const len = Math.min(dur, Math.max(Math.min(NEAREST, dur), span * 1.4 ** ((e.deltaY * by) / 100)));
+    show(a + u * (span - len), len);
+    at = want = here(e);
+    look();
+  }
+
   function draw(b) {
     drawStrip(lit, b, { w, h: H });
     drawStrip(thin, b, { w, h: H, progress: 1 });
-    shown = b;
+    shown = b; shownWin = win;
   }
   $effect(() => {
-    const to = buckets;
+    const to = speeds;
     dithered(); // the frames below draw outside this effect
     if (!(w > 0)) return;
-    if (shown === to || matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(to); return; }
+    if (shown === to || shownWin !== win || matchMedia('(prefers-reduced-motion: reduce)').matches) { draw(to); return; }
     const from = shown, t0 = performance.now();
     let id;
     const step = (now) => {
@@ -34,70 +60,104 @@
     return () => cancelAnimationFrame(id);
   });
 
-  // the spot under the pointer
-  let at = $state(null), down = false, used = $state(false), seen = $state(false), pv = $state(null), want = $state(0), asked = -1;
-  const here = (e) => { const r = e.currentTarget.getBoundingClientRect(); return Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur); };
+  // ---- the spot under the pointer ----
+  let at = $state(null), down = $state(false), used = $state(false), seen = $state(false), pv = $state(null), want = $state(0), asked = -1, el, held = null, slow = $state(1);
+  const here = (e) => { const r = el.getBoundingClientRect(); return Math.round(a + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * span); };
   function look() { // one seek at a time; the next goes to wherever the pointer is by then
     if (!pv || pv.readyState < 1 || pv.seeking || want === asked) return;
     asked = want;
     pv.currentTime = want / 1000;
   }
   function move(e) {
-    at = want = here(e);
+    if (down && e.pointerType === 'touch') { // a finger drawn away from the line goes slower, so a second can be hit on a long film
+      const up = el.getBoundingClientRect().top - e.clientY, by = up > 200 ? 0.05 : up > 80 ? 0.25 : 1;
+      if (by !== slow) { slow = by; held = { x: e.clientX, at: at ?? here(e) }; }
+      at = want = slow === 1 ? here(e) : Math.round(Math.min(dur, Math.max(0, held.at + ((e.clientX - held.x) / w) * span * slow)));
+    } else at = want = here(e);
     used = true;
     look();
     if (down) onscrub(at, false);
   }
   function up(e, cancelled) {
-    if (down && !cancelled) onscrub(here(e), true);
+    if (down && !cancelled) onscrub(at ?? here(e), true);
     down = false;
+    slow = 1;
     if (cancelled || e.pointerType === 'touch') at = null;
   }
   const kept = (v) => ({ destroy: () => release(v) });
-  const spot = $derived(at === null ? null : { ups: buckets[Math.min(buckets.length - 1, Math.floor((at / dur) * buckets.length))] ?? 0, names: lanes.filter((s) => at >= s.t0 && at < s.t1).map((s) => s.label ?? s.name) });
+  const spot = $derived(at === null ? null : { ups: speeds[Math.min(speeds.length - 1, Math.max(0, Math.floor(((at - a) / span) * speeds.length)))] ?? 0, names: lanes.filter((s) => at >= s.t0 && at < s.t1).map((s) => s.name) });
   $effect(() => { film; seen = false; asked = -1; });
+  const rows = $derived(Math.max(0, ...lanes.map((s) => s.lane + 1))), named = $derived(rows < 3); // more than two over each other are lines alone
 </script>
 
-<div class="line" data-testid="strip" data-dur={dur} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(dur / 1000)}
-  aria-valuenow={Math.round(t / 1000)} aria-valuetext={hms(t)} bind:clientWidth={w}
-  onmousedown={(e) => e.preventDefault()}
+<div class="line" data-testid="strip" data-dur={dur} data-win={win?.join()} role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax={Math.round(dur / 1000)}
+  aria-valuenow={Math.round(t / 1000)} aria-valuetext={hms(t)} bind:clientWidth={w} bind:this={el}
+  onmousedown={(e) => e.preventDefault()} onwheel={wheel}
   onpointerdown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); down = true; move(e); }}
   onpointermove={move} onpointerup={(e) => up(e)} onpointercancel={(e) => up(e, true)} onpointerleave={() => { if (!down) at = null; }}>
   <canvas bind:this={thin} style:height="{H}px"></canvas>
-  <canvas bind:this={lit} style:height="{H}px" style:clip-path="inset(0 0 0 {Math.min(100, (t / dur) * 100)}%)"></canvas>
-  <div class="secs" style:height="{Math.max(0, ...lanes.map((s) => s.lane + 1)) * 4}px">
-    {#each lanes as s}
-      <div class="sec {s.name}" style="left: {(s.t0 / dur) * 100}%; width: {((s.t1 - s.t0) / dur) * 100}%; top: {s.lane * 4}px" title={sectionTip(s.label ?? s.name, s.t0, s.t1)}></div>
-    {/each}
+  <canvas bind:this={lit} style:height="{H}px" style:clip-path="inset(0 0 0 {now}%)"></canvas>
+  {#if !K.length}<div class="base"><i style:width="{now}%"></i></div>{/if}
+  <div class="over0">
+    {#if loop}<div class="ab" class:open={loop.b === null} style="left: {X(loop.a)}%; width: {loop.b === null ? 0 : X(loop.b) - X(loop.a)}%" data-testid="loop"></div>{/if}
+    {#each marks as m (m)}<i class="mark" style:left="{X(m)}%" data-testid="moment">♥</i>{/each}
   </div>
-  {#if loop}<div class="ab" class:open={loop.b === null} style="left: {(loop.a / dur) * 100}%; width: {loop.b === null ? 0 : ((loop.b - loop.a) / dur) * 100}%" data-testid="loop"></div>{/if}
-  {#each marks as m (m)}<i class="mark" style:left="{(m / dur) * 100}%" data-testid="moment">♥</i>{/each}
-  <div class="head" data-testid="head" data-t={t} style="left: {Math.min(100, (t / dur) * 100)}%"></div>
-  {#if at !== null}<div class="at" style="left: {(at / dur) * 100}%"></div>{/if}
+  {#if !win || (t >= win[0] && t <= win[1])}<div class="head" data-testid="head" data-t={t} style="left: {now}%"></div>{/if}
+  {#if win}<span class="edge">{hms(win[0])}</span><span class="edge last">{hms(win[1])}</span>{/if}
+  {#if at !== null}<div class="at" style="left: {X(at)}%"></div>{/if}
   {#if used}
-    <div class="peek" class:off={at === null} style:left="clamp(0px, {((at ?? want) / dur) * 100}% - 112px, 100% - 224px)" data-testid="peek">
+    <div class="peek" class:off={at === null} style:left="clamp(0px, {X(at ?? want)}% - 112px, 100% - 224px)" data-testid="peek">
       {#if film}
         <!-- svelte-ignore a11y_media_has_caption -->
         <video bind:this={pv} use:kept class:seen src={film} muted preload="auto" onloadedmetadata={look} onseeked={() => { seen = true; look(); }}></video>
       {/if}
       <p><b>{hms(at ?? want)}</b>{#if spot}<span class="name">{spot.names.join(', ')}</span><span style:color={spot.ups > 0 ? heatColor(Math.max(200, spot.ups)) : 'var(--tx-mut)'}>{speedWord(spot.ups)}</span>{/if}</p>
+      {#if slow < 1}<p class="tip">{slow < 0.1 ? 'Finest' : 'Fine'}</p>{:else if dur > LONG && !win && !down}<p class="tip">Wheel to zoom</p>{/if}
     </div>
   {/if}
 </div>
+<div class="part">{#if win}<button class="bare whole" title="{hms(win[0])} to {hms(win[1])}. Show the whole film" aria-label="Show the whole film" onclick={() => (win = null)} data-testid="whole"><i><b style:left="{(win[0] / dur) * 100}%" style:width="max(4px, {(span / dur) * 100}%)"></b><u style:left="{(t / dur) * 100}%"></u></i></button>{/if}</div>
+<div class="secs" class:named style:height="{rows * (named ? 18 : 4)}px">
+  {#each lanes as s}
+    {#if s.t1 > a && s.t0 < a + span}
+      <button class="bare sec" class:climax={s.kind === 'climax'} class:loop={s.kind === 'loop'} class:here={t >= s.t0 && t < s.t1} tabindex="-1" style="left: {X(s.t0)}%; width: calc({X(s.t1) - X(s.t0)}% - 2px); top: {s.lane * (named ? 18 : 4)}px" title={sectionTip(s.name, s.t0, s.t1)} onclick={() => ongo(s.t0)} data-testid="section"><span style:margin-left="{Math.max(0, -X(s.t0) / Math.max(0.01, X(s.t1) - X(s.t0))) * 100}%">{s.name}</span></button>
+    {/if}
+  {/each}
+</div>
 
 <style>
-  .line { position: relative; padding-bottom: 2px; cursor: pointer; touch-action: none; }
+  .line { position: relative; cursor: pointer; touch-action: none; }
   canvas { display: block; width: 100%; }
   canvas + canvas { position: absolute; left: 0; top: 0; }
-  .secs { position: relative; margin-top: 3px; }
-  .sec { position: absolute; height: 2px; background: var(--tx-mut); }
-  .sec:global(.climax) { background: var(--highlight); }
-  .sec:global(.loop) { background: var(--intent); }
-  .head { position: absolute; top: -3px; bottom: 0; width: 3px; margin-left: -1px; background: var(--tx-hi); pointer-events: none; }
-  .mark { position: absolute; top: -11px; bottom: 0; width: 16px; margin-left: -8px; background: linear-gradient(var(--highlight) 0 0) 50% 100% / 1px calc(100% - 13px) no-repeat; color: var(--highlight); font: 400 15px/13px var(--font); text-align: center; text-shadow: 0 0 2px #000, 0 0 2px #000; pointer-events: none; }
-  .ab { position: absolute; top: -3px; bottom: 0; border: solid var(--intent); border-width: 0 2px; background: color-mix(in srgb, var(--intent) 18%, transparent); pointer-events: none; }
+  /* what lies on a part of the film is cut off at its ends, but for the hearts over the line */
+  .over0 { position: absolute; inset: -14px 0 0; overflow: hidden; pointer-events: none; }
+  /* with no script there is a line to aim at */
+  .base { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--line-4); }
+  .base i { display: block; height: 100%; background: var(--tx-hi); }
+  .secs { position: relative; overflow: hidden; }
+  .sec { --c: var(--tx-mut); position: absolute; height: 3px; border-top: 2px solid var(--c); overflow: hidden; }
+  .named .sec { height: 17px; }
+  .sec span { display: block; padding: 0 .4rem 0 0; font: 500 10px/15px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--tx-mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .secs:not(.named) .sec span { display: none; }
+  .sec.here span { color: var(--tx-hi); }
+  .sec:hover { background: color-mix(in srgb, var(--c) 28%, transparent); }
+  .sec:hover span { color: var(--tx-hi); }
+  .sec.climax { --c: var(--highlight); }
+  .sec.loop { --c: var(--intent); }
+  .head { position: absolute; top: -3px; bottom: -2px; width: 3px; margin-left: -1px; background: var(--tx-hi); pointer-events: none; }
+  .mark { position: absolute; top: 3px; bottom: 0; width: 16px; margin-left: -8px; background: linear-gradient(var(--highlight) 0 0) 50% 100% / 1px calc(100% - 13px) no-repeat; color: var(--highlight); font: 400 15px/13px var(--font); text-align: center; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+  .ab { position: absolute; top: 11px; bottom: 0; border: solid var(--intent); border-width: 0 2px; background: color-mix(in srgb, var(--intent) 18%, transparent); }
   .ab.open { border-right: 0; }
   .at { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--tx); opacity: .7; pointer-events: none; }
+  .edge { position: absolute; top: -2px; left: 0; padding-right: .4rem; font: 400 10px/14px var(--mono); color: var(--tx); text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+  .edge.last { left: auto; right: 0; }
+  /* the whole film under a part of it; its place is kept, so nothing moves as it comes */
+  .part { position: relative; height: 9px; }
+  .whole { position: absolute; inset: 0 0 -2px; width: 100%; }
+  .whole i { position: absolute; inset: 4px 0 auto; height: 3px; background: var(--line-3); }
+  .whole b { position: absolute; top: 0; bottom: 0; background: var(--tx-mut); }
+  .whole:hover b { background: var(--tx-hi); }
+  .whole u { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--tx-hi); }
   .peek { position: absolute; z-index: 2; bottom: calc(100% + 14px); width: 224px; background: var(--bg); border: 1px solid var(--line-3); pointer-events: none; }
   .peek.off { visibility: hidden; }
   .peek video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; opacity: 0; }
@@ -106,4 +166,5 @@
   .peek b { font-family: var(--mono); font-weight: 500; color: var(--tx-hi); }
   .peek .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .peek p span:last-child { margin-left: auto; }
+  .peek .tip { padding-top: 0; font: 400 .66rem/1.7 var(--mono); text-transform: uppercase; color: var(--tx-mut); }
 </style>

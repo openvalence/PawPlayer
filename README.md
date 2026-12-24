@@ -37,31 +37,41 @@ Scripts can be kept in another folder than their videos when both folders are in
 the exact size of the file it was made for. Any other script goes with the one video whose name starts its own, as beside it; the
 name has to have 4 letters or more, and a script stays by itself when two videos have that name.
 
-A video with no script is not listed. PawPlayer writes into the folders only when Save is pressed in the editor ([Editing
+A video with no script is not listed; Problems names it. PawPlayer writes into the folders only when Save is pressed in the editor ([Editing
 a pack](#editing-a-pack)). The new pack is written beside the old one and renamed over it.
 
 A folder inside one already added, or one that holds one already added, is not added, so no file is listed twice.
 Remove the one in the library first to swap them. A folder that cannot be read at a scan (a drive that is off, a share
 that is down) keeps its items as they were last scanned, marked offline, until it can be read again.
 
-The page is a wall of pictures or shelves with the title under each picture, picked at the top with the card size. A card has
+The page has three layouts, picked at the top right: a wall of pictures, shelves with the title under each picture, and a list with
+one line for each item. The wall and the shelves have a card size beside them. A card has
 a frame from the video, the title, the length, the speed strip of the picked script and how far the item was played. The
 artist, the number of beans and funscripts, the axes and up to 3 tags show while the card is pointed at. Settings picks which
-of them show. A Stash card has Stash's screenshot, and its strip and axes once its scripts were read. The grid draws only the
-rows of cards on screen, so a large library scrolls without building every card.
+of them show. A Stash card has Stash's screenshot, and its strip and axes once its scripts were read. The list has a column for the
+name, artist, tags, motion, length, speed, rating, plays, and the dates played and added, as many as the window has room for. A
+press on a column's heading sorts by it, and a second one reverses the order. The grid draws only the
+rows on screen, so a large library scrolls without building every card.
 
 A card opens its item on the script picked last and resumes where it stopped, unless that was in the last 5% of it (5 s at
 most), which starts over. Esc in the player goes back to the library.
 
-While the pointer rests on the card of a local video, the card shows the frame at the pointer's place along it, one of 12. One
-file is open at a time, and none while the library still takes the frames of new videos. A Stash card plays its preview clip.
-Preview on hover in Settings turns both off.
+While the pointer rests on the card of a local video, the card shows the frame at the pointer's place along it. The frame is the
+keyframe nearest that place, because any other one makes the decoder start at the keyframe before it. An MP4 says where its
+keyframes are. A webm or mkv does not, and shows one of 24 frames spread evenly. New frames for other cards wait meanwhile. A Stash
+card plays its preview clip. Preview on hover in Settings turns both off.
+
+### The big picture
+
+The top of the home is the item to go on with: the one played last that was left part way, else the newest. It has the picture, what is
+left of it, the script it plays with, and the script's speeds as a strip. Pointing at the strip shows the frame there, and a press
+plays from there. The marks over the strip are the item's moments. An item with no picture has its speeds across the whole top.
 
 ### Rows above the grid
 
 Customize, at the end of the rows, changes them in place: each row moves up or down with its arrows or by its grip, or is
-removed, and Add a row has the rest. Done or Esc ends it, and Reset puts back the first rows. The wall and the shelves have
-their own rows. A row with nothing in it does not show.
+removed, and Add a row has the rest. Done or Esc ends it, and Reset puts back the first rows. Each layout has its
+own rows. A row with nothing in it does not show.
 
 | Row | What is in it |
 |---|---|
@@ -74,21 +84,40 @@ their own rows. A row with nothing in it does not show.
 | Top rated | Rated items, the highest rating first |
 | A view or a list | What it shows, in its order |
 
-Big picture shows the item to go on with, large, over the rows. A row has 12 items at most, and a press on the name of a row
+Big picture turns the picture at the top on or off. A row has 12 items at most, and a press on the name of a row
 that is a filter shows all of them.
 
 ### Search, filters and saved views
 
-Search matches every word anywhere in the title, the file names, the bean labels and authors, the tags, the artist, the
-characters and the folder. / puts the cursor in it. Filter narrows by favourite, watched, rating, list, kind, tag, artist,
-character and axis. The tag filter takes more than one tag, and an item has to have all of them. Names ignore case.
+Typing anywhere in the library starts a search, and so does /. The letters that are keys there (D for Device, and L and I while a card
+has the focus) do not. Search matches every word anywhere in the title, the file names, the bean labels and authors, the tags, the
+artist, the characters and the folder. What matched is marked in the titles. When a tag, an artist, a character or a list has the word in
+its name, it is offered beside the number of items found.
 
-The items sort by date added, name, length, last played, times played, rating, average speed, or at random. The arrow beside it
+A filter can be typed too. A word and a colon offer their names with the number of items each one leaves; Enter or Tab takes the marked
+one, and it becomes a chip in the search field. Backspace in the empty field removes the last chip.
+
+| Word | What it narrows to |
+|---|---|
+| tag: | Items with the tag. More than one tag can be on, and an item has to have all of them |
+| artist:, character: | Items by that artist, or with that character |
+| axis: | Items with a script on that axis |
+| stars: | Items rated that or more |
+| list: | A list |
+| is: | Favourite, not played yet, part way or watched |
+| kind: | Packs, videos with scripts, scripts with no video, or Stash scenes |
+
+Filter, at the end of the field, has the same filters to choose from. Names ignore case.
+
+The items sort by date added, name, artist, length, last played, times played, rating, average speed, or at random. The arrow beside it
 reverses the order. Items with no value to sort by come last either way. A random order stays until it is drawn again.
 
-Save view, beside the number of items found, keeps the search, the filters, the sort, the card size and wall or shelves under a
-name. Views are tabs under the bar, and Home is the library with nothing narrowed. A dot on a tab says that something was
-changed since. A right-click on a tab updates it to what is shown, renames it or deletes it.
+Groups part the grid by artist, tag, folder, rating, length or the month added. The heading of a group stays at the top while its cards
+scroll by, and a press on it lists the other groups to go to. An item with three tags is in three groups.
+
+Save view, beside the number of items found, keeps the search, the filters, the sort, the groups, the card size and the layout under a
+name. Views are tabs under the search, and Home is the library with nothing narrowed. A dot on a tab says that something was
+changed since. Update view keeps the change, and Edit view renames or deletes it.
 
 ### Ratings, lists and the selection
 
@@ -101,15 +130,21 @@ changed since. A right-click on a tab updates it to what is shown, renames it or
 | Shift+click, Shift+arrows | Select up to there |
 | Ctrl+A, Esc | Select all, select none |
 | Ctrl+Z | Undo |
+| Alt+arrows | In a list, move the card |
 
 While something is selected, a press on a card adds it or takes it out, and a bar at the bottom plays the selection in order,
 marks it, rates it or adds it to a list. Every change to an item can be undone, from the message that names it or with Ctrl+Z,
-up to 50 changes back until PawPlayer closes. A list is a name its items keep, so it is gone when the last item leaves it.
+up to 50 changes back until PawPlayer closes.
 
-Info opens at the right, over the grid: the picture, the rating, lists, artist, characters and tags, the length, when the item
+Lists shows every list with its cover, its number of items and its length. An open list plays from its first item or shuffled. Its cards are
+dragged into the order they play in. What is added goes to the end. Edit list renames it or deletes it; the items stay in the library. A
+list with nothing in it is kept. Whether the next item follows by itself is At the end, in the player's Options.
+
+Info opens at the right, beside the cards in a window 1100 px wide or more and over them in a narrower one: the picture, the rating, lists, artist, characters and tags, the length, when the item
 was played and how often, its moments, and every script with its speeds over the video, its average and its peak in % of the
 stroke a second. A press on a name shows only the items with it, on a moment plays from there, and on a script makes it the one
-that plays. The arrows go on to the next card. The resolution is known for a loose video whose frame was taken since 0.3.
+that plays. The arrows go on to the next card. The resolution comes with the frame, so it is
+known for a pack or a loose video once its card was on screen.
 
 Tags, the artist and the characters are a pack's own, from its paw.json (manifest 2.1). A Stash scene's are mapped onto
 the same fields: its tags are the tags, its studio is the artist and its performers are the characters. So one filter
@@ -124,25 +159,41 @@ rating, watched, favourites, lists, Edit pack or Make a pack (desktop), and Edit
 Remove from Continue also forget the position. None of this is written to Stash. A right-click beside the cards has Customize,
 Select all and Undo. The browser's own menu is only kept in text fields, for cut, copy and paste.
 
+### Statistics and Problems
+
+Statistics has the time played this week and since counting began, as columns for the last 26 weeks, the items played longest and most
+often, the fastest and longest ones, and how many were not played yet. The time is counted while a video runs, from the first one played
+with this version on, and the page has that date. It is the time that passed, also at another speed. A preview from Pawscript does
+not count. Times played are counted since version 0.3.
+
+The time played is kept on this PC only. Clear the time played, on the page, forgets it, and Count the time played in Settings turns the
+counting off.
+
+Problems lists what is wrong and what to do about it: folders that cannot be read, damaged files, beans made for another video, scripts
+with no video, the same video more than once, and videos with no script. The number on its tab counts the first three. Two videos
+are the same when the files have the same size and length. A pack whose video is in Stash too is not a problem.
+
+### The scan and the index
+
 The scan runs in Rust, off the UI thread (`src-tauri/src/library.rs`), at launch, when the window gets focus back and
 when the library comes back on screen. It reads a pack's ZIP directory, its manifest and its bean and funscript entries
 by offset, never the video. From a bean it reads the label, author, fingerprint and channels, and from a funscript its
 points. Each file's result is cached by path, size and modified time. The size and time come from the folder listing,
-so a rescan of an unchanged folder opens no file. A damaged pack or bean is that item's error, never the scan's. A bean's strip is its first document's stroke channel before its
+so a rescan of an unchanged folder opens no file. A scan that takes long says how many files were found and read. A damaged pack or bean is that item's error, never the scan's. A bean's strip is its first document's stroke channel before its
 layers, since the evaluated motion needs paw.js; the player shows the evaluated one.
 
 A frame is taken from 10% into the video by a hidden `<video>` element of the page, drawn 640 px wide and kept as a JPEG,
 so the player and the library need no ffmpeg, and none ships with PawPlayer. Only the pack editor's re-encode uses one,
 from the PATH (below). A pack's video is a slice of the .paw, read the way the player reads it. Frames are
-taken one at a time, the cards on screen first, and only while the library is on screen. A loose video's length and
-frame rate come with its frame, and from then on its card can match its bean. A video WebView2 cannot decode gets no
+taken one at a time, the cards on screen first, and only while the library is on screen. The picture's width and height, and a loose video's length and
+frame rate, come with its frame, and from then on its card can match its bean. A video WebView2 cannot decode gets no
 frame. A frame an earlier version kept at 320 px is taken again once.
 
 The index is `index.json` and a `thumbs` folder in `%LOCALAPPDATA%\org.openvalence.pawplayer`, beside the WebView2 data.
 It is a cache, so deleting it costs a rescan. The only things in it a rescan cannot rebuild are the folder list and, per
 item, the script picked last, the position, when and how often it was played, whether it is watched or a favourite, its rating,
 its lists and its moments. On Android and in a browser those are in localStorage under `pawplayer.library`. The rows, the saved
-views and the layout are in localStorage under `pawplayer.view`. The pick the player kept before the library
+views, the lists' order and the layout are in localStorage under `pawplayer.view`, and the time played under `pawplayer.watched`. The pick the player kept before the library
 (`pawplayer.picks`) is taken in once.
 The position is kept on a pause, every 10 s of playing and when the player is left.
 
@@ -162,20 +213,32 @@ or a title that cover none of the picture stay on screen. Full screen hides them
   each turn is a white block. While a device plays the script, the lane shows the motion the device is sent, and a dashed line
   shows the script where the speed limit shortens it. A drag moves through the video, a click goes to that moment, and the
   wheel shows 3 to 30 seconds. It stays when the controls hide; G, or Motion ahead under Motion, hides it with them.
-- **The timeline** is the whole file. Its height and its color are the script's speed, with the sections marked under it. What
-  is still to come is bright and what has played is dim.
-  Hovering it shows the frame there, a press seeks and a drag keeps seeking.
+- **The timeline** is the whole file. Its height and its color are the script's speed. What is still to come is bright and what has
+  played is dim. Hovering it shows the frame there, a press seeks and a drag keeps seeking. The wheel zooms it around the pointer,
+  down to 10 seconds. That part moves on with the playhead, and a click on the thin line under it shows the whole film again.
+- **Chapters** are the bean's sections, named under the timeline and listed in Details. A click on one seeks to its start. Page Down goes
+  to the next. Page Up goes to the start of this one, or to the one before within 1.5 s of the start.
 - **The title** fills with the same speed colors as far as the video has played.
 - **Script** picks which of the open beans and funscripts plays. The pick is kept for each item in the library's index, keyed by
   the pack, the video's name and size, or for scripts with no video the first script's name. A bean or funscript opened as
   a file plays first, whatever the pick.
-- **Options** has the speed, what happens at the end, the A-B loop, the audio track, the subtitles and the picture (below).
+- **Options** has three parts: Playback, Picture and Tracks (below).
 - **A right-click on the picture** opens a menu of what can be done there, each with its key. The wheel over it changes the volume, or
   what Settings says. A click on the time shows what is left. A right-click on a slider puts it back.
 - **Details** (I) opens a panel beside the video. It lists the scripts with their authors, axes, speeds over the video and match
-  (exact by SHA-256, coarse by length and frame rate, matched by shots, or no match). Under them are the position and the
-  speed at the playhead, the channel, each document's presets and controls, and the metadata. A change to a control
-  re-evaluates the motion at once.
+  (exact by SHA-256, coarse by length and frame rate, matched by shots, or no match). Under them are each document's presets and
+  controls, the position and the speed at the playhead, the chapters, the moments, what plays next and the metadata. A change to a
+  control re-evaluates the motion at once. The tick under a slider is the preset's own value. A drag on the panel's edge sets its
+  width, 320 to 760 px, and a double-click on the edge puts it back.
+- **The mini player** (S) keeps the video playing in a corner of the library or of the Stash list. A click on it goes back to the
+  player. A drag moves it to another corner and the wheel resizes it. Settings can make Esc and the back button open it.
+
+A card's picture grows into the player and stays until the video shows its first frame. On the way back the last frame shrinks into
+the card.
+
+With a finger, a tap shows and hides the controls. Two taps near a side seek, and each tap after them seeks again. A drag up or down
+sets the volume on the right half and the speed on the left. Two fingers zoom the picture. A finger that drags the timeline and moves
+more than 80 px above it seeks at a quarter of the speed, and above 200 px at a twentieth.
 
 A bean with shots that matches neither by SHA-256 nor by length and frame rate gets the video's own shots measured once. It then
 plays through the mapping found: every time in its documents becomes bean time × scale + offset.
@@ -188,7 +251,7 @@ The Motion button beside Options has how the script moves. It needs no device.
 
 - **Between points**: the curve from one point of the script to the next, for every device. PCHIP eases in and out of every
   stroke and never passes a point. Makima is rounder and can pass one a little. Linear moves at a constant speed. Step waits at
-  each point, then moves to the next as fast as the speed limit lets it and arrives on time. The motion ahead is drawn along it.
+  each point, then moves to the next as fast as the speed limit lets it and arrives on time. Each choice is drawn on its button, and the motion ahead is drawn along it.
   A Capstan or a Valence hub plans its own motion and gets the points alone, so the choice is off while one is picked.
 - **Motion ahead**: always, with the controls, or off. Its length, its height, and the cells under the line can be changed.
 - **Position tube**: the stroke as a tube over the picture, filled as far as the device is, or the script with none. A drag moves
@@ -199,32 +262,54 @@ The Motion button beside Options has how the script moves. It needs no device.
 
 ### Options
 
-- **Moments**: H marks the moment at the playhead with a heart on the timeline, and H again within 1 s of it removes the mark. J
-  goes to the next one, and from the last to the first. They are kept with the item in the library's index.
+**Playback**
+
+- **Speed**: 0.25x to 2x.
+- **At the end**: Stop, Next or Repeat.
+- **Sleep timer**: pauses the video and turns device playback off after 15, 30 or 60 minutes, or when this video ends. It is not kept
+  between launches.
 - **A-B loop**: L sets A at the playhead, L again sets B, and the video plays between them until a third L clears it. A seek
   past B plays on from there. A and B are at least 200 ms apart, and another video clears them.
+- **Moments**: H marks the moment at the playhead with a heart on the timeline, and H again within 1 s of it removes the mark. J
+  goes to the next one, and from the last to the first. They are kept with the item in the library's index.
+
+**Picture**. All of it but Fit and Fill is kept with the item.
+
+- **Size**: Fit shows the whole picture; Fill fills the window and cuts off what does not fit.
+- **Crop** cuts off black borders that are part of the video. Detect measures them in five frames of a local video. The list has the
+  common shapes, for a video that cannot be read.
+- **Turn**: a quarter to either side (R), and a mirror.
+- **Zoom**: 100 to 800%. Ctrl and the wheel zoom at the pointer, a drag moves the picture and a double-click resets it.
+- **Brightness, contrast and saturation**: 50 to 150%.
+
+**Tracks**
+
 - **Audio** lists the video's audio tracks when it has more than one. It is there in the Windows app only, because Chromium
   keeps the list behind a switch that the app sets and a browser does not.
-- **Subtitles** shows a .srt or .vtt file. The desktop app finds those beside the video or the pack whose names start with
-  its name, such as `scene.srt` or `scene.en.srt`. Others can be opened or dropped. V turns them off and on. Subtitles
-  stored inside a video are not read.
-- **Picture**: Fit shows the whole picture; Fill fills the window and cuts off what does not fit. Brightness, contrast and
-  saturation go from 50 to 150 % and are kept with the item.
+- **Subtitles** come from a .srt or .vtt file, or from inside an MP4 (tx3g). The desktop app finds the files beside the video or the
+  pack whose names start with its name, such as `scene.srt` or `scene.en.srt`. Others can be opened or dropped on the window. V turns
+  them off and on.
+- **Timing** moves the subtitles by 100 ms steps ({ and }), up to 60 s either way. It is kept with the item.
+- **Text, Place, Color** and **Behind it** set how the subtitles look in every video. They stay clear of the controls and of the motion
+  ahead.
 
 ### Settings
 
-Settings (Ctrl+,) is one page in four parts. A change acts at once and is kept in the page's local storage (`src/lib/prefs.js`). A
-part that differs from the defaults has a Reset.
+Settings (Ctrl+,) is one page in six parts. A change acts at once and is kept in the page's local storage (`src/lib/prefs.js`). A
+part that differs from the defaults has a Reset. The search finds a setting or a command by its name, and a command by its key.
 
 - **Look** (`src/lib/look.js`): a theme or two colors of one's own, the background, the colors a speed is drawn in, the size of the
   dither's cells or none, the size of the interface, and animations on or off. Classic speed colors are the ones other funscript
   tools share: blue, green, gold, red, then purple at 540% of the stroke a second. With the dither off, strips, sliders and meters
-  show the same values as flat fills.
+  show the same values as flat fills. The small player at the top is drawn with the choices.
 - **Player**: what happens at the end, when the controls hide, the seek step, whether quiet parts are skipped, whether Details
-  opens with the player, what the wheel does over the video, the glow, and which buttons the bar holds.
+  opens with the player, what the wheel does over the video, what Esc does with it, the glow, and which buttons the bar holds.
 - **Library**: what opens first and what a card shows.
 - **Keys**: a click on a key and then another key changes it. If another command had that key, that command is left with none, and
-  Settings says which. The search finds a command by its name or its key. Esc, Shift+Esc and Pause cannot be changed.
+  Settings says which. Esc, Shift+Esc and Pause cannot be changed.
+- **Gamepad**: the command of each button in the player. B, the triggers and Back are fixed. With a gamepad connected, a press lights up
+  its button's row.
+- **Backup** saves every setting as a file and loads one. The file has nothing of the library, the devices or Stash.
 
 **Glow** draws the picture's own colors as cells in the black beside it. It reads the film at 24 x 14 px, eight times a second while it
 plays, and is off in full screen.
@@ -246,11 +331,16 @@ until the frames pass it. Only a seek, a pause or a new video lets it go back.
 | , and . | One frame back or forward, while paused |
 | < and > | Slower, faster |
 | L | A-B loop: set A, set B, clear |
+| Page Down, Page Up | Next chapter; the start of this one, or the one before |
 | V | Subtitles off or on |
+| { and } | Subtitles 100 ms earlier or later |
+| Ctrl+=, Ctrl+-, Ctrl+0 | Zoom the picture in, out, reset |
+| R | Turn the picture a quarter |
 | Up, Down | Volume, in steps of 0.05 |
 | M | Mute |
 | F | Full screen: the player and Details. In the desktop app the window goes full screen too |
-| Esc | Leave full screen; out of full screen, back to the library |
+| S | Mini player, and back |
+| Esc | One step back: closes what is open, leaves full screen, then goes to the library. It also stops a device that plays |
 | B | Next script |
 | K | Skip a quiet part |
 | H | Mark this moment, or remove the mark |
@@ -261,11 +351,12 @@ until the frames pass it. Only a seek, a pause or a new video lets it go back.
 | C | Copy this frame to the clipboard, from a local video |
 | T | Keep the window on top (desktop) |
 | 0 to 9 | That many tenths into the video |
-| ? | The list of keys |
+| ? | Every key, with what the pointer and a gamepad do |
 | I | Details |
 | N, P | Next and previous item, in the library's list as it was when the item was opened |
 | D | Device panel |
 | - and = | Shorter or longer strokes on the device: each end of its range moves 5% |
+| Shift+Up, Shift+Down | More or less intensity on the device |
 | [ and ] | Device offset 10 ms earlier or later |
 | Shift+Esc, Pause | Stop all: pause the video, stop every device and turn device playback off. Works from anywhere |
 | / | In the library, its search; in the player, Open from Stash in its search field |
@@ -289,7 +380,7 @@ stays) or Repeat. The choice is kept. Shuffle in the library makes the list a ra
 
 A **gamepad** works while the window has the focus: A plays and pauses, the directions seek and set the volume, the
 bumpers are previous and next, X is the next script, Y Details, Start full screen and B back. Either trigger, or
-Back, is stop all. In the library the directions pick a card and A plays it. The keyboard's media keys work too, also
+Back, is stop all. In the library the directions pick a card and A plays it. Settings can give the other buttons another command. The keyboard's media keys work too, also
 from another window. The system's media panel shows "PawPlayer" and never the title.
 
 ## Open from Stash
@@ -297,15 +388,24 @@ from another window. The system's media panel shows "PawPlayer" and never the ti
 Open from Stash lists the scenes of a [Stash](https://github.com/stashapp/stash) server (written against v0.32.1) and
 plays one with its beans.
 
-- **URL** and **API key**: the Stash address with its port, and the key from Settings > Security in Stash. Test checks
-  both and lists the scenes. Both are kept in this browser's localStorage under `pawplayer.stash`, in plain text, for
-  the origin the player is served from. Nothing else stores them.
-- **The list**: the scenes tagged Paw, 25 a page, sorted by title. Turn Tagged Paw only off to list every scene. Search
-  matches titles and paths. Each row has the title, the length of the scene's first file and how many beans the Paw
-  plugin has for it. The counts for a page come from one plugin run. If that run fails, its rows show ? and the warning
-  gives the plugin's error. A page change or Close stops a run still going, and Stash kills the plugin when its request
-  goes. Close only hides the list, so it opens again on the same page, search and switch, and asks only for the rows
-  without a count.
+- **The connection** is the whole screen until there is one, and later the button with the server's address opens it. It
+  takes the address and, for a Stash with a password, the API key from Settings > Security in Stash. A page's address
+  copied from a browser is cut to the server. Connect goes through four steps and says at each one what works or what is
+  wrong: whether Stash answers there, whether it takes the key, how many scenes are tagged Paw, and whether the Paw plugin
+  answers. The key is sent only once the address has answered as Stash. An address with no port is tried at 9999 too.
+  A connection is kept only when it works. In a browser and on Android it is in localStorage under `pawplayer.stash`, in
+  plain text; [Stash in the app](#stash-in-the-app) has where the desktop app keeps it. The key is never shown.
+- **The list**: the scenes tagged Paw, or All scenes. Stash itself searches titles and paths, sorts (title, date added,
+  release date, length, rating, last played, times played, random) and filters: by a tag, a studio or a performer, completed
+  from the names Stash has, by scenes with a funscript in Stash, and by scenes not played there. Which scenes and the sort
+  are kept in localStorage under `pawplayer.stashView`. The next 25 scenes are asked for when the end is less than a screen away.
+- **A picture** has the title, the studio, the length of the scene's first file and how many beans the Paw plugin has for it.
+  Resting the pointer on it plays Stash's preview clip, muted. The counts come from one plugin run at a time. If a run
+  fails, its scenes show ? and the warning gives the plugin's error. Another list or closing the panel stops a run still
+  going, and Stash kills the plugin when its request goes. Closing only hides the panel, so it opens again at the same place
+  with the same search and filters.
+- **Keys**: the arrows go from picture to picture, Enter plays one, Down goes from the search into the list, and Esc closes
+  what is open, then the panel.
 - **A scene**: its stream (`/scene/{id}/stream`, the file as it is) plays. If the browser cannot decode it (an mkv,
   HEVC or wmv file, say), Stash's MP4 transcode (`/scene/{id}/stream.mp4`) plays instead, and if that fails too the
   status line says so. The Paw plugin's beans go in the Script list the same way a dropped .bean does, so presets,
@@ -340,9 +440,16 @@ to. Right-click a card for Edit pack or Make a pack, or use the button over the 
 playing. The player closes what is open first, so the pack is not held open while Save replaces it. A file dropped on
 the window has no path the page can see, so it cannot be edited; open it from the library or from Explorer instead.
 
-With unsaved changes, leaving the editor asks first: Esc or Close, a file opened from Explorer, and closing the window.
-The prompt is answered only by its buttons, and Esc dismisses it. The player's and library's keys do nothing in the
-editor, except Shift+Esc and Pause, which stop the device.
+The screen is the pack's picture with its details beside it, and a timeline under them: the video as a strip of film, and
+each script with its speeds where it plays. A press on the timeline goes to that moment. The script pressed last has its
+motion drawn over the picture.
+
+Every edit can be undone and redone (Ctrl+Z, Ctrl+Y) until the editor closes; typing in one field, or nudging the offset, is
+one step. The line at the bottom lists what Save would change. With unsaved changes, leaving the editor asks first: Esc
+or the back arrow, a file opened from Explorer, and closing the window. The prompt lists the changes and has Stay, Leave
+without saving, and Save, then leave. Esc dismisses it. The editor takes Space, the arrows and the frame step keys for the
+picture, `[` and `]` for the offset, and Ctrl+S; the player's and library's other keys do nothing there, except Shift+Esc
+and Pause, which stop the device.
 
 - **Title** is written into the manifest (paw.json) as `title`: 1 to 128 characters with no `://` in it, so no link.
   A title is a manifest 2.1 key, so a 2.0 pack that gets one is saved as 2.1. It never goes in a bean, and a
@@ -350,15 +457,21 @@ editor, except Shift+Esc and Pause, which stop the device.
   it; a pack with no title shows its video's name.
 - **Artist, tags and characters** are written into paw.json beside the title, never into a bean (manifest 2.1). The
   artist is who made the video (an animator or a studio), with the same rules as the title. Tags and characters are
-  typed and added with Enter or a comma; × removes one, and Backspace in an empty field removes the last. Each is 1 to 64
+  added with Enter or a comma, and completed from the names the library and the pack's Stash scene use. A list
+  pasted is split at commas, semicolons, tabs and lines. They are reordered by dragging. From the empty field, Left goes to
+  them: Delete removes one, and Alt+Left and Alt+Right move it. Each is 1 to 64
   characters with no `://`, at most 64 of each, and one already there ignoring case is refused with the reason. Make a
   pack gets them too.
-- **Beans and funscripts** are added from files. A bean paw.js refuses is not added, and the reason is shown. A file
-  with the name of one already in the pack replaces it. A bean's label and author (64 characters each) are written
+- **Beans and funscripts** are added with Add files or dropped on the editor. A bean paw.js refuses is not added, and the
+  reason is shown. A file with the name of one already in the pack replaces it, and Replace puts any file of the same kind
+  in the place of one, under its name. A file name is edited in place, and its extension stays. The grip orders the beans
+  among themselves and the funscripts among themselves, by a drag or Up and Down. A player opens a pack on its first
+  bean, so Play first moves one to the top. A bean's label and author (64 characters each) are written
   again with writeBean. A signed bean is not edited, since any change breaks its signature. A .paw needs at least one
-  bean and one funscript, so Save is refused without them. Make a bean from the funscripts makes one bean with a channel
+  bean and one funscript, so Save is refused without them. Make a bean from them makes one bean with a channel
   per axis, for a video that only has funscripts.
-- **Link a new video** puts another file in place of the pack's video. The entry keeps the pack's stem with the new
+- **Swap video** puts another file in place of the pack's video (below). A video dropped on the window has no path, so it
+  is picked with this button. The entry keeps the pack's stem with the new
   file's extension, so the beans and funscripts still share its name. Each bean shows its match against the new video
   the way the player does (exact, coarse or no match, with the reason).
 - **Re-encode to MP4** is offered when the video Save would put in the pack is a webm or mkv (below).
@@ -369,7 +482,7 @@ editor, except Shift+Esc and Pause, which stop the device.
 Stash is an integration here and never required, so a write to it is opt-in per save and shown before it happens. A pack
 is linked to a Stash scene when the scene's file is the same size as the pack's video, byte for byte, and as long to
 within 1 s. If more than one scene fits, there is no link. With a link, the editor has Also update Stash, unticked unless
-Write tag edits back to Stash by default is on in the Open from Stash panel (off to start with, kept in localStorage).
+Write tag edits back to Stash by default is on in the Stash panel's connection (off to start with, kept in localStorage).
 
 The write sends only the edits made in the editor since it was opened, applied to the scene's current values. It never
 sends the difference between the pack and Stash. A tag or character added here is added to the scene unless it has it
@@ -378,28 +491,41 @@ and an artist cleared here clears it. So a pack with no artist never touches the
 scene's tags or performers never removes them. With it ticked, the editor lists exactly those changes before Save. A
 pack's write never removes the Paw tag, since that tag is what lists the scene in the library. Names are
 looked up in Stash ignoring case. A tag, studio or performer that Stash does not have is left out of the write unless
-Create missing tags/studio/performers in Stash is ticked, and the list of what would be made is shown beside it. The pack
-is saved first. A Stash failure does not undo the pack save, and the note under Save gives both results.
+Create them in Stash is on, and the list of what would be made is shown beside it. The pack
+is saved first. A Stash failure does not undo the pack save, and the line beside Save gives both results.
 
 A Stash scene with no pack is edited from its card's menu with Edit tags. The editor then has only the tags, studio and
 performers, starting from the scene's own, and Save sends the edits to Stash with no file written. Anything left out
-because Stash lacks it stays an edit, so ticking Create missing and saving again sends it.
+because Stash lacks it stays an edit, so turning Create them in Stash on and saving again sends it.
 
 The GraphQL calls, all through the same client and stored key as the rest of Stash:
 
 1. `findScene(id)` for the scene's tags, studio and performers with their ids, when the editor opens and again after a
    write.
-2. One query with an aliased `findTags`, `findStudios` and `findPerformers` per name being added (name `EQUALS`), while
+2. One query for the names of every tag, studio and performer, to complete from, when the editor opens.
+3. One query with an aliased `findTags`, `findStudios` and `findPerformers` per name being added (name `EQUALS`), while
    the list of changes is shown and again right before the write.
-3. Only if Create missing is ticked, `tagCreate`, `studioCreate` and `performerCreate` with `{name}`, one per missing name.
-4. One `sceneUpdate` with `id` and only the fields that change out of `tag_ids`, `studio_id` and `performer_ids`.
+4. Only if Create them in Stash is on, `tagCreate`, `studioCreate` and `performerCreate` with `{name}`, one per missing name.
+5. One `sceneUpdate` with `id` and only the fields that change out of `tag_ids`, `studio_id` and `performer_ids`.
    `sceneUpdate` changes only the fields it is given, so no other field of the scene is sent or touched. Nothing is sent
    when nothing changes.
 
 ### Moving the scripts onto a new video
 
-A new copy of a video may have an intro cut or added, a trimmed tail, black bars or another frame rate. Linking one
-finds where the old video's time lands in it with the perceptual layer of spec/bean.md: each video is described by its
+A new copy of a video may have an intro cut or added, a trimmed tail, black bars or another frame rate. Swap video
+shows the old and the new one at the same moment and says what the new one is, for example "The same video, 5.5 s cut from the
+start", with how sure that is and by how many cuts and shots:
+
+- **Wipe**, **Side by side** and **Difference** compare the pictures. The difference is black where they are the same.
+  Both play together, at 0.25x too; the new one keeps the time and the old one is sped up or slowed by at most half to follow it.
+- **The two films** lie over each other in the timeline with their shots joined. A line is a cut that is in both, straight up
+  when the offset is right and leaning when it is not. A cut only one of them has is a short yellow stub, and a shot with another
+  picture is red. What falls outside the new video is dimmed, in the scripts too.
+- **The offset** is set by the buttons (100 ms, 10 ms, a frame), by `[` and `]`, typed, or by dragging the old film, which
+  catches at the offset found. It can be changed while both play.
+- **Move the scripts** or **Leave them** is what Save does with the scripts, and **Keep old video** takes the swap back.
+
+Swapping one in finds where the old video's time lands in it with the perceptual layer of spec/bean.md: each video is described by its
 shots (`fingerprint.shots`), and paw.js `matchBean` gives the mapping, new time = old time × scale + offset, with its
 confidence. The shots are measured in the page through hidden video elements, with no ffmpeg (`src/lib/align.js`):
 
@@ -413,14 +539,13 @@ confidence. The shots are measured in the page through hidden video elements, wi
    so letterbox and pillarbox bars are trimmed).
 
 The old video's side comes from a bean's stored shots when it has them, so no old video is needed then. Without them
-the old video is measured the same way. The confidence is matchBean's: cuts matched, how much the best line beats the
-next one, how close the hashes are, and the share of the cuts that should match that do. Move the scripts is ticked by
+the old video is measured the same way, from the moment Swap video is pressed, and once for all the videos tried. The confidence is matchBean's: cuts matched, how much the best line beats the
+next one, how close the hashes are, and the share of the cuts that should match that do. Move the scripts is picked by
 itself when the match is "perceptual" (0.5 or more) and 80% or more of the old shots look the same where the mapping
 puts them. matchBean counts cuts only, so two different videos behind a shared 3-shot bumper score 0.71 there; their
-shots after the bumper do not look the same, and the editor says so instead of ticking it. The offset can be set by
-hand, and the preview shows both videos at the same moment through the mapping. A clip with no cuts gives no offset.
+shots after the bumper do not look the same, and the editor says so instead of picking it. A clip with no cuts gives no offset.
 
-With Move the scripts ticked, Save maps every time of every bean and funscript to old × scale + offset, rounded half to
+With Move the scripts, Save maps every time of every bean and funscript to old × scale + offset, rounded half to
 even, drops the points that fall outside the new video (the editor counts them before saving) and gives each bean the
 new video's fingerprint, its shots included. Where the motion crosses the new start or end, a point is added there with
 its position interpolated, so the motion up to the edge is kept. A funscript's embedded axes, its metadata's chapters and
@@ -435,14 +560,14 @@ On the test videos, from a 28 s source of 8 test patterns: a copy with the first
 confidence 1; one letterboxed with 2.2 s cut at -2202 ms, 1; one with a 4 s tail at 0 ms, 0.91; one slowed by 1% at
 scale 1.009509 and -4 ms, 1 (the slowed encode's frames quantize its cuts by up to half a frame); an unrelated video
 gives no match and 0; two different videos behind one 4.5 s bumper of 3 shots land at 0 ms with 0.71, but only half of
-the old shots look the same, so Move is not ticked.
+the old shots look the same, so Leave them stays picked.
 
 ### Re-encoding a webm or mkv
 
 A page can't read a webm's or mkv's frame rate or frame count (`src/lib/mp4.js` reads them from an MP4 or MOV index), so
 a bean can't be matched against one and the scripts can't be moved onto it by a fingerprint. When the video Save would
-put in the pack is a webm or mkv, the Video card offers Re-encode to MP4, naming the encoder. This covers a pack whose
-own video is a webm or mkv, Make a pack from a loose one, and Link a new video with one. The player never re-encodes
+put in the pack is a webm or mkv, the editor offers Re-encode to MP4, naming the encoder in its tooltip. This covers a pack
+whose own video is a webm or mkv, Make a pack from a loose one, and Swap video with one. The player never re-encodes
 anything; a loose webm opened there plays as it is.
 
 The re-encode runs ffmpeg from the PATH (`src-tauri/src/encode.rs`), found the way Pawscript finds it. Without ffmpeg
@@ -479,7 +604,7 @@ session that crashed) is deleted at the next start. A Make a pack with a re-enco
 
 After the encode, the MP4's facts come from the same MP4 reader as any other, so no ffprobe is needed. A linked webm's
 MP4 is compared with the pack's old video like any new video. An MP4 made from the pack's own video, or from Make a
-pack's, has the same frames at the same times, so Move the scripts is ticked at offset 0 and scale 1. The shot
+pack's, has the same frames at the same times, so Move the scripts is picked at offset 0 and scale 1. The shot
 comparison still runs and shows what it found, and each bean is given the MP4's fingerprint on Save.
 
 ### Save
@@ -488,7 +613,8 @@ Nothing is written until Save. Save writes the new pack to a temp file beside th
 STORED ZIP64 entries, each entry's CRC-32 and SHA-256 taken while it is copied (`src-tauri/src/edit.rs`). Entries kept
 from the pack are copied raw and checked against the pack's own SHA-256 on the way, so a damaged pack is never copied
 into a new one. The new file is read back (the manifest, every entry's size, and the SHA-256 of every new or changed
-entry up to 256 MiB) and only then renamed over the old one, which replaces it in one step. If anything fails, or Cancel
+entry up to 256 MiB) and only then renamed over the old one, which replaces it in one step. The bar says which file is copied
+or checked, how far it is and how long it still takes. If anything fails, or Cancel
 is pressed, the temp file is removed and the old pack is as it was. There is no backup copy, since one doubles the
 space a 4 GB pack takes. If the rename fails because the pack is open in another program, Save says so and nothing
 changed. The manifest keeps its `created` time and its 2.x version, because the library keeps each pack's position and
@@ -511,14 +637,14 @@ shows the change.
 ## Device playback
 
 PawPlayer plays the picked script on a stroker: the Handy, the Keon or any other device Buttplug drives with a position axis
-(LinearCmd), an OSR2, SR6 or other TCode device with all its axes, or a Valence hub. The code that does it is Pawscript's, from its `packages/device` folder,
+(LinearCmd), a vibrator through Intiface Central, an OSR2, SR6 or other TCode device with all its axes, or a Valence hub. The code that does it is Pawscript's, from its `packages/device` folder,
 so a script plays on a device the same way in both apps:
 
 - `feed.js` cuts each stretch between two points into sub-steps along the PCHIP curve, one per command interval of the
   device (its profile's minimum interval, else 50 ms, plus a 5 ms tick, times the rate over 1x). A TCode device gets one
   every 25 ms. The other curves are PawPlayer's own (`src/lib/interp.js`).
 - `scheduler.js` sends each sub-step as one move, early by the lead: the profile's latency less the offset. A play or a
-  seek brings the device to the script's position over 300 ms, and a pause stops it within 200 ms. From an unknown
+  seek brings the device to the script's position at 40% of the stroke a second at most, in 300 ms or longer, and a pause stops it within 200 ms. From an unknown
   position the first move takes at least 1 s, so a device left at the far end never jumps. PawPlayer runs it with
   `playback.scrub` off, so nothing is sent while the video is paused: a seek, a frame step or an item opened while paused
   moves nothing until play.
@@ -540,44 +666,81 @@ because a `<video>` that changes its src keeps reporting the old one's frames fo
 pauses, and a stop worked out from those readings would head for the new spot. A new source is a new video or pack,
 another Stash scene, or a new Stash transcode after a strip seek on one. On one, the device stops along the script that
 was playing, at the time it would have reached, and waits until the video has been seen paused. The next play is the
-usual 300 ms move from where it is. B, or a control changed while playing, is a new script on the same video: the device
-goes to it over 300 ms, instead of at the speed the next point would need.
+usual slow move from where it is. B, or a control changed while playing, is a new script on the same video: the device
+goes to it the same way, instead of at the speed the next point would need.
 
 D or the Device button opens the panel, in the same column as Details; opening Details again takes it back. Not connected,
-it has:
+it has the ways to reach a device, the one used last on top. The picked one shows what it needs:
 
-- **Through**: Built in (the Buttplug server inside PawPlayer, which finds Bluetooth, serial and HID devices and listens on no
-  port), Intiface Central, OSR2 / SR6 (TCode) or Valence hub. Android and a browser do not have Built in.
-- **Connection**, for a TCode device: its serial port, or Wi-Fi over UDP or a WebSocket. Android and a browser have the
-  WebSocket alone.
-- **Address**: the TCode device's, the hub's, or Intiface Central's server, `ws://127.0.0.1:12345` until it is changed. On the phone that is Intiface
+- **Built in**: the Buttplug server inside PawPlayer, which finds Bluetooth, serial and HID devices and listens on no port. Android
+  and a browser do not have it.
+- **Intiface Central**: the address of its server, `ws://127.0.0.1:12345` until it is changed. On the phone that is Intiface
   Central running on the phone itself; any PC running Intiface works too, at its LAN address and port.
-- **Connect** starts the server or connects to Intiface, and scans.
+- **OSR2 / SR6 (TCode)**: its serial port, or Wi-Fi over UDP or a WebSocket with the device's address. Android and a browser
+  have the WebSocket alone.
+- **Valence hub**: the hub's address.
 
-Connected, it lists each device; one with no position axis is listed and cannot be picked. The device used last is picked
-again when it shows up, and the scan then ends. The picked device has:
+**Connect** starts the server or connects, and scans. What went wrong is said above it: nothing answers at the address, another
+program does, or Intiface closed the connection at once. **Connect by itself** connects at the start and tries again after a
+connection was lost or did not start, 3 to 60 s apart and eight times at most. Playback stays off when it comes back.
 
-- **Next 4 seconds**: the moves the device will be sent, after the range, the direction and the speed limit. Where the limit
-  shortens a stroke, the end the script asked for is drawn in amber.
-- **Range**: the two lines over it, dragged or moved with the arrow keys. They are the part of the device's stroke the script
-  uses, at least 5% apart.
+Connected, it lists the devices when there are several; one with no output PawPlayer can drive is listed and cannot be picked.
+The device used last is picked again when it shows up, and the scan then ends. A device that has never been played on has three
+steps: a test, how much it moves, and playback. It starts on Gentle (25 to 75% of the stroke, at most 150% a second, a soft start of 4 s)
+until As scripted or another setting is picked; one that only vibrates starts at an intensity of 50%. All settings opens the rest.
+
+The top of the panel stays in place while it plays:
+
+- **Range**: the moves the device will be sent, one second back and four ahead, after every setting. Where the speed limit
+  changes a stroke, the script's own is drawn in amber. The two lines over it are the part of the device's stroke the script uses,
+  at least 5% apart, dragged or moved with the arrow keys. The dotted line, dragged by its grip at the left edge, is the center.
+- **This video** keeps the range and the intensity for this video alone; **All** goes back to the device's own.
+- **Intensity**: the size of every move around the center, 0 to 150%, also on Shift+Up, Shift+Down and a gamepad's right stick.
+  Over 100% small strokes get larger, and neither the range nor the speed limit is passed. It scales every axis, and a
+  vibration from 0. A new intensity is taken up while the motion goes on: 100% more takes 1.5 s, 100% less half a second.
+  The next launch starts at 100% at most.
 - **Play on device**: sends it the script while the video plays. While it is on, the switch and the Device button are filled as
-  far as the position sent.
-- **Test**: three slow moves around the middle of the range, 5 s in all. Only with playback off.
-- **Stop all**.
-- **Speed limit**: the fastest it moves, in % of its stroke per second, from 40 up to the profile's own limit. A stroke that
-  is faster in the script gets shorter and keeps its timing. The panel counts how many strokes of this script do.
-- **Axes**, on a device that has more than the stroke: surge, sway, twist, roll, pitch and vibration. Each plays its own channel
-  of the script. With none it stays still, follows the stroke, or drifts slowly around its middle. Its amount is how much
-  of its travel is used, around the middle, and at 0 it goes to its middle and stays. Rev reverses it.
-- Under Settings, **Profile** (picked by the device's name the first time), **Offset** (-500 to 500 ms, negative is earlier; [ and ]
-  step it 10 ms), **After a pause** (3 s after a pause the stroke moves slowly to the top, the middle or the bottom, or stays,
-  which is the choice at first) and **Reverse the direction**.
+  far as the position sent. **Stop** beside it is stop all.
 
-All of these but Play on device are kept for each device by its name. A change while it plays reaches the device as a 300 ms
-move. Two more under Settings are for every device: **Pause when the window loses focus**, which acts only while playback is
-on, and **Connect when PawPlayer starts**. Both start off. Everything is kept in localStorage under
-`pawplayer.device`, with the bridge and the address.
+Under it are tabs. **Feel** has:
+
+- **Presets**: the range, the speed limit, the soft start and the strokes under a name.
+- **Soft start**, 0 to 8 s, 2 s at first: the time the motion takes to grow from a tenth to all of it after a start, a seek, a resume
+  or another script, on top of the slow first move. It begins with the first motion, so a quiet part does not use it up. An A-B loop
+  that goes round is not a seek.
+- **Speed limit**: the fastest it moves, in % of its stroke per second, from 40 up to the profile's own limit. **Strokes over it**
+  get shorter around their own middle, or become fewer (one of every three or five, as deep as the limit allows), or are cut off
+  where the limit stops them. The panel counts how many strokes of this script that is.
+- **Strokes**: Stretch, half of the strokes, and what happens in quiet parts.
+
+**Axes**, on a device with more than the stroke: surge, sway, twist, roll, pitch and vibration. Each plays its own channel of the
+script. With none it stays still, follows the stroke, or drifts slowly around its middle. Its amount is how much of its travel
+is used, around the middle, and at 0 it goes to its middle and stays. Rev reverses it. A vibration follows the speed or the height
+of the stroke, and is off when the video pauses, where the script holds still and after its end.
+
+**Timing** has the **Offset** (-500 to 500 ms, negative is earlier; [ and ] step it 10 ms) and the **beat**: with playback off, the device
+taps once a second and the panel flashes when the tap should arrive, so the offset is set by eye. The tap goes through the same
+timing as a script. It ends after 90 s at most.
+
+**Setup** has:
+
+- **Test**: three slow moves around the middle of the range, 5 s in all, or two short pulses at 30% from a device that only
+  vibrates. Only with playback off.
+- **Go to**: one slow move to the top, the middle or the bottom of the range, while the video is not playing.
+- **After a pause**: 3 s after a pause the stroke moves slowly to the top, the middle or the bottom, or stays, which is the
+  choice at first.
+- **Reverse the direction**, and the **Profile**, picked by the device's name the first time.
+- **Pause when the window loses focus**, which acts only while playback is on, and Connect by itself. Both start off and are for
+  every device.
+- The **log** of this session: what was connected, found, refused and lost, and how many moves were sent and how fast they were
+  answered.
+
+The other settings are kept for each device by its name. A change of one while it plays reaches the device as such a slow move, ten a second
+at most. Everything is kept in localStorage under `pawplayer.device`, with the bridge and the address.
+
+Apart from the script's own strokes, no move is faster than the whole stroke in 300 ms, whatever is changed while it plays, also on
+a hub that limits what it is sent by itself. `test/device.test.mjs` holds that with random changes in simulated time. All of this was tested against simulated
+devices only.
 
 The Device button names the device and says whether it is on. While it is on, a Stop button is beside it.
 
@@ -587,6 +750,22 @@ device and what to check. The position is then unknown, so the next start is a s
 stopping or the network dropping turns it off the same way. Stop all (Shift+Esc or Pause, from anywhere) pauses the
 video, sends a stop move and then stops every device. Buttplug's own stop does nothing to a stroker, so stop all first
 holds each moving stroker where it is, with a 100 ms move to the point along its last move; both bridges do this.
+**A page that hangs.** A tick that comes more than 900 ms after the one before stops the device (the bridge's stop all). Nothing is sent
+until the ticks have been on time for 900 ms, and then it goes on as after a start: from an unknown position, slowly, with the soft
+start. The test and the beat end. A video whose clock stands still for 900 ms while it plays counts as a pause. While the page
+does nothing at all, only the other side can stop the device:
+
+| Through | The page hangs | The page crashes |
+| --- | --- | --- |
+| Built in | the server stops everything 1.2 s after the page's last sign of life, sent every 200 ms, when a stroker still moves | the same |
+| TCode, serial or UDP | `src-tauri/src/tcode.rs` sends V0 0 and DSTOP 1.2 s after the last sign of life | the same |
+| TCode, WebSocket | a stroke ends its last move; **a vibration goes on** until the page is back or closed | the socket closes, and nothing in TCode says that this stops a vibration |
+| Intiface Central | a stroke ends its last move; **a vibration goes on**, unless the server has a ping time: then it stops everything after it | the socket closes and the server stops every device |
+| Valence hub | the hub ends the last move at rest and frees the source after its deadman, 600 ms at first | the same |
+
+Buttplug's protocol gives a client no way out of that: the ping time is the server's to set and is 0 at first, and a vibration
+command has no duration. The panel says so where the vibration is set.
+
 Closing the window stops the devices as far as each bridge allows:
 
 - Built in: `paw-buttplug` runs its stop all (the holds, then every device's stop) when the window labelled `main` is
@@ -598,8 +777,8 @@ Closing the window stops the devices as far as each bridge allows:
   the move it was last sent and stays there, which is at most the time to the next point of the script.
 
 The Intiface bridge (`src/lib/intiface.js`) is a small client for Buttplug's WebSocket protocol, message spec v3:
-RequestServerInfo, StartScanning and StopScanning, RequestDeviceList, DeviceAdded and DeviceRemoved, LinearCmd and
-StopAllDevices, and a Ping at half the server's MaxPingTime when it sets one. The bridges are a table, `BRIDGES` in
+RequestServerInfo, StartScanning and StopScanning, RequestDeviceList, DeviceAdded and DeviceRemoved, LinearCmd,
+ScalarCmd for vibrators, and StopAllDevices, and a Ping at half the server's MaxPingTime when it sets one. The bridges are a table, `BRIDGES` in
 `src/lib/device.js`, so another way to reach a device is one more row.
 
 Intiface Central and the built in server cannot both hold one Bluetooth device. Close Intiface before scanning with
@@ -703,7 +882,8 @@ The tests need `ffmpeg` on the PATH. They build a 4 second test video, its fragm
 `e2e/.out/` (ignored by git). The Stash tests run against `e2e/fakestash.mjs`, a fake Stash on a local port, never a
 real one. It records every `tagCreate`, `studioCreate`, `performerCreate` and `sceneUpdate`, so the tests check what a
 tag write sends: in `npm test` (the diff and the calls) and in the Stash pass, where Edit tags on a scene's card writes
-only the tags while the studio and a performer Stash lacks are left out, then makes them once Create missing is ticked. `npm test` reads the vectors in `packages/paw`. The Playwright pass needs
+only the tags while the studio and a performer Stash lacks are left out, then makes them once Create them in Stash is on.
+`e2e/edit.e2e.mjs` runs the pack editor in a headless browser, with the app's commands answered by `e2e/fakeapp.mjs`. `npm test` reads the vectors in `packages/paw`. The Playwright pass needs
 Playwright's Chromium (`npx playwright install chromium`).
 
 ![The player with the synthetic pack open](docs/screenshot.png)
@@ -944,19 +1124,21 @@ files and the Stash address that was typed in.
 - `src/vendor/paw.js` is the Paw library, unchanged. `src/vendor/VENDOR.md` has the commit it was copied from. Parsing,
   evaluating, matching and the manifest check all go through it.
 - `src/lib/zip.js` reads the .paw container (ZIP64, STORED) by slices, so a large video is never loaded into memory.
-- `src/lib/mp4.js` reads the frame rate and frame count from an MP4 or MOV, which a browser does not report.
+- `src/lib/mp4.js` reads the frame rate, the frame count and the stored subtitles from an MP4 or MOV, which a browser does not report.
 - `src/lib/load.js` is the session: what a file is, the pack read and checked, the match, a source evaluated.
 - `src/lib/stash.js` is the Stash client: the connection test, the scene list, the plugin's beans, a scene opened as a
   session through `addFiles`.
 - `src/lib/play.js` is the motion maths: position at a time, the graph, the heat strip, the document summary.
 - `src/lib/clock.js` is the one clock: requestVideoFrameCallback's frame times, and the frame step.
 - `src/lib/prefs.js` holds the choices Settings and the library's bar change. `src/lib/keys.js` holds the commands and their keys.
-- `src/lib/tracks.js` reads subtitle files and lists the audio tracks.
+- `src/lib/tracks.js` reads subtitle files and lists the audio tracks. `src/Subs.svelte` draws the subtitles.
+- `src/lib/picture.js` places the picture: zoom, turn, mirror and crop. `src/lib/gesture.js` is the drags on it.
 - `src/lib/library.js` is the library's data: an item as a card, search, sort, filter, the recent row, resume, and the
   state kept in the index. `src/lib/thumbs.js` takes the frames.
 - `src-tauri/src/library.rs` is the scan and the index.
 - `src/lib/edit.js` is the pack editor's model and Save's plan, `src/lib/align.js` the shot alignment, `src/Edit.svelte`
-  the editor and `src-tauri/src/edit.rs` Save.
+  the editor (`EditStage` its picture, `EditTracks` its timeline, `EditSwap` the verdict on another video, `EditStash` the Stash
+  write, `Names` the tag fields) and `src-tauri/src/edit.rs` Save.
 - `src/lib/device.js` is device playback: the script and the clock into Pawscript's feed and scheduler, the bridge
   table, the panel's state. `src/lib/interp.js` is the curves, the drift and the quiet parts. `src/lib/intiface.js`,
   `tcode.js` and `valence.js` are the bridges, and `src-tauri/src/tcode.rs` is the serial port and UDP. `src/Device.svelte` is the panel.
@@ -967,8 +1149,9 @@ files and the Stash address that was typed in.
 - `src-tauri/src/lib.rs` is the shell: the window, the plugins and the commands.
 - `src/lib/dither.js` draws the cells: strips, bars, the motion (`Scope.svelte`, which slides one drawing under the playhead), and the masks
   the buttons in `src/app.css` use. `src/fonts/LICENSE` has the fonts' licences (SIL OFL 1.1).
-- `src/App.svelte`, `Controls.svelte`, `Meta.svelte`, `Stash.svelte`, `Settings.svelte`,
-  `Library.svelte` and `Card.svelte` are the screen. The look is Phosphor's tokens
+- `src/App.svelte` is the player and what joins the screens. Its parts are `Timeline.svelte`, `Transport.svelte` (the bar), `Options.svelte`,
+  `Details.svelte`, `Mini.svelte` and `Sheet.svelte` (the keys). `Stash.svelte`, `Settings.svelte`, `Library.svelte` and `Card.svelte` are the
+  other screens. The look is Phosphor's tokens
   and fonts, and the strip colors follow its funscript player's heat.
 
 ## Left out
@@ -978,8 +1161,9 @@ files and the Stash address that was typed in.
 - Vibrators and other outputs through Buttplug. There, only the stroke is sent, to the device's first position axis.
 - The valve, suction and lube axes of a TCode device (A0 to A2).
 - A live readout of the device's position.
-- Subtitles stored inside a video, and .ass files.
-- A gamepad's buttons in Settings. Only the keys can be changed.
+- .ass files, and subtitles stored inside a webm or mkv. The styles of those in an MP4 are not shown.
+- Chapters stored inside a video. Only a bean's sections are chapters.
+- The next video by itself in the mini player. It stops at its end there, or repeats.
 - A folder scan on Android, and the files opened there in the recent row. The recent row has only items the library lists.
 - A strip and axes on Stash cards.
 - A sort in the other direction.

@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readPack } from '../src/lib/load.js';
-import { fromPack, fromLoose, setTitle, addScripts, removeEntry, setBean, linkVideo, setMap, moved, moveDoc, moveFunscript, beanMatches, beanFromFunscripts, problems, plan, dirty, needsShots, through, VIDEO_SHA, addChip, chipsProblem, artistProblem, setDetail, fromStash, encodeSource, useEncoded, sameMap, reencode } from '../src/lib/edit.js';
-import { cutPairs, shotCuts, hashGap } from '../src/lib/align.js';
+import { fromPack, fromLoose, setTitle, addScripts, removeEntry, setBean, linkVideo, setMap, moved, moveDoc, moveFunscript, beanMatches, beanFromFunscripts, problems, plan, dirty, needsShots, through, VIDEO_SHA, addChip, chipsProblem, artistProblem, setDetail, fromStash, encodeSource, useEncoded, sameMap, reencode, addChips, suggest, replaceEntry, renameEntry, moveEntry, keepVideo, changes, motionOf } from '../src/lib/edit.js';
+import { cutPairs, shotCuts, hashGap, lineUp, verdict } from '../src/lib/align.js';
 import { checkPackManifest, parseBean, writeBean, BLANK_HASH } from '../src/vendor/paw.js';
 import { buildFixture, DOC } from '../e2e/fixture.mjs';
 
@@ -299,4 +299,85 @@ test('a Stash scene alone: only its details, no file problems', () => {
   const m = fromStash({ title: 'x'.repeat(200), tags: ['Paw'], artist: 'Studio', characters: [] });
   assert.deepEqual(problems(m), [], 'a long Stash title is not a pack title');
   assert.ok(dirty(setDetail(m, 'tags', ['Paw', 'New']), m));
+});
+
+test('a list pasted as chips: split, repeats left out and counted, what is refused said', () => {
+  assert.deepEqual(addChips(['Loop'], 'Night\r\nloop; Rain,\tFog'), { list: ['Loop', 'Night', 'Rain', 'Fog'], error: '', note: '3 tags added. 1 was there already.' });
+  const r = addChips([], 'a, http://b, c');
+  assert.deepEqual(r.list, ['a', 'c']);
+  assert.match(r.error, /can't carry a link/);
+  assert.match(addChips(['Loop'], 'loop').error, /Loop is already there/, 'one alone is refused as when typed');
+  assert.deepEqual(addChips([], 'Fan made,').list, ['Fan made']);
+});
+
+test('completion: names that start with it, then a word that does, then the rest, the most used first; none it has', () => {
+  const names = [['Slow motion', 1], ['Motion blur', 2], ['Emotion', 9], ['Mountain', 5], ['Loop', 3]];
+  assert.deepEqual(suggest(names, 'mo').map((x) => x.name), ['Mountain', 'Motion blur', 'Slow motion', 'Emotion']);
+  assert.deepEqual(suggest(names, 'MO', ['mountain']).map((x) => x.name), ['Motion blur', 'Slow motion', 'Emotion']);
+  assert.deepEqual(suggest(names, '', [], 2).map((x) => x.name), ['Emotion', 'Mountain']);
+});
+
+test('scripts renamed, ordered and replaced: the plan copies from the old name, and the changes say each one', async () => {
+  const opened = await packModel();
+  const named = renameEntry(opened, 'clip.nohash.bean', ' clip.slow ');
+  assert.equal(named.error, '');
+  let m = named.model;
+  assert.match(renameEntry(m, 'clip.bean', 'CLIP.slow').error, /CLIP\.slow\.bean is in the pack already/);
+  assert.match(renameEntry(m, 'clip.bean', 'a/../b').error, /not a name a pack may hold/);
+  assert.equal(renameEntry(m, 'clip.bean', ' ').model, m);
+  m = moveEntry(m, 'clip.slow.bean', 0);
+  assert.equal(moveEntry(m, 'clip.slow.bean', 0), m, 'nothing moved is no edit');
+  assert.deepEqual(m.entries.map((e) => e.name), ['clip.mp4', 'clip.slow.bean', 'clip.bean', 'clip.funscript', 'clip.roll.funscript']);
+  assert.deepEqual(plan(m).entries.slice(0, 3).map((e) => [e.name, e.from]), [['clip.mp4', 'clip.mp4'], ['clip.slow.bean', 'clip.nohash.bean'], ['clip.bean', 'clip.bean']]);
+  assert.match(replaceEntry(m, 'clip.funscript', { name: 'x.bean', path: 'D:/x.bean', text: fx.bean }).error, /is not a \.funscript/);
+  assert.match(replaceEntry(m, 'clip.bean', { name: 'x.bean', path: 'D:/x.bean', text: '{}' }).error, /x\.bean is refused/);
+  m = replaceEntry(m, 'clip.bean', { name: 'x.bean', path: 'D:/x.bean', text: fx.wrong }).model;
+  assert.equal(plan(m).entries.find((e) => e.name === 'clip.bean').path, 'D:/x.bean');
+  m = setBean(m, 'clip.slow.bean', { label: 'Slow', author: '' }).model;
+  m = removeEntry(addScripts(m, [{ name: 'dropped.funscript', text: fx.files[3].data.toString() }]).model, 'clip.roll.funscript');
+  assert.ok(plan(m).entries.find((e) => e.name === 'dropped.funscript').text, 'a dropped file has no path, so its text is written');
+  m = setDetail(setTitle(m, 'Night'), 'tags', ['A']);
+  assert.deepEqual(changes(m, opened), ['Title: Night', 'Tags: +A', 'clip.nohash.bean renamed clip.slow.bean', 'clip.slow.bean: label Slow', 'clip.bean replaced by x.bean', 'dropped.funscript added', 'clip.roll.funscript removed', 'Scripts in another order']);
+  assert.deepEqual(changes(opened, opened), []);
+  // back by hand to what was opened is no change
+  assert.equal(dirty(moveEntry(moveEntry(opened, 'clip.nohash.bean', 0), 'clip.nohash.bean', 1), opened), false);
+});
+
+test('another video in the changes, and the old one back', async () => {
+  const opened = await packModel();
+  let m = setTitle(linkVideo(opened, { name: 'hd.mp4', path: 'D:/x/hd.mp4', size: 9 }, { durationMs: 3000, fps: [25, 1], size: 9 }), 'New');
+  m = setMap(m, { offsetMs: -1500, scale: 1, confidence: 1, apply: true });
+  assert.deepEqual(changes(m, opened), ['Title: New', 'Video: hd.mp4', '4 scripts moved 1.5 s earlier, 9 points cut off']);
+  assert.equal(moved(m), moved(setTitle(m, 'Newer')), 'a title typed does not move the scripts again');
+  const back = keepVideo(m, opened);
+  assert.deepEqual(changes(back, opened), ['Title: New']);
+  assert.equal(back.video, opened.video);
+});
+
+test('what is drawn of a script: its speeds, axes and points, made once', async () => {
+  const m = await packModel(), e = m.entries.find((x) => x.name === 'clip.bean'), r = motionOf(e);
+  assert.deepEqual([r.axes.sort(), r.dur, r.buckets.length], [['roll', 'stroke'], 4000, 480]);
+  assert.equal(motionOf(e), r);
+  assert.equal(motionOf({ name: 'x.bean', kind: 'bean', error: 'no' }), null);
+});
+
+test('the shots of two videos paired, and what that comes to in words', () => {
+  const H = ['0123456789abcdef', 'fedcba9876543210', '00ff00ff00ff00ff', 'ff00ff00f0f0f0f0', '0f0f0f0f33333333'], shots = (cuts, h) => ({ hash: 'dct64', cuts, h: h.map((i) => [H[i], H[i], H[i]]) });
+  const old = { durationMs: 10000, shots: shots([0, 2000, 4000, 7000], [0, 1, 2, 3]) }, cut = { durationMs: 7000, shots: shots([0, 1000, 4000], [1, 2, 3]) };
+  const l = lineUp(old, cut, { offsetMs: -3000, scale: 1 });
+  assert.deepEqual(l.cuts, [[4000, 1000], [7000, 4000]], 'the cut before the new start is not looked for');
+  assert.deepEqual(l.shots.map((x) => x.alike), [null, true, true, true]);
+  assert.deepEqual(lineUp(old, { durationMs: 7000, shots: shots([0, 1000, 2500], [1, 4, 4]) }, { offsetMs: -3000, scale: 1 }), { cuts: [[4000, 1000], [7000, null]], extra: [2500], shots: l.shots.map((x, i) => ({ ...x, alike: [null, true, false, false][i] })) });
+  const map = { offsetMs: -3000, scale: 1, found: -3000, confidence: 0.9, match: 'perceptual', old, new: cut };
+  assert.deepEqual(verdict(map, 10000, 7000), { level: 'ok', head: 'The same video, 3.0 s cut from the start', facts: ['2 of 2 cuts found', '3 of 3 shots look the same'] });
+  assert.equal(verdict(map, 10000, 11000).head, 'The same video, 3.0 s cut from the start, 4.0 s added at the end');
+  assert.deepEqual(verdict({ ...map, offsetMs: -2960 }, 10000, 7000).facts.at(-1), '40 ms later than the offset found');
+  assert.equal(verdict({ ...map, offsetMs: -2960 }, 10000, 7000).level, 'warn');
+  assert.equal(verdict({ ...map, offsetMs: 0, found: 0, scale: 1.01 }, 10000, 10100).head, 'The same video, 1.00% slower');
+  assert.equal(verdict({ offsetMs: 0, scale: 1, found: 0, confidence: 1, match: 'perceptual', old, new: old }, 10000, 10000).head, 'The same video, with the same timing');
+  assert.deepEqual([verdict({ ...map, match: null, new: { ...cut, shots: shots([0, 1000, 4000], [4, 4, 4]) } }, 10000, 7000)].map((v) => [v.level, v.head]), [['warn', 'Probably another video']]);
+  assert.equal(verdict({ offsetMs: 0, scale: 1, found: null, confidence: 0, old, new: cut }, 10000, 7000).level, 'bad');
+  assert.match(verdict({ offsetMs: 0, scale: 1, found: null, confidence: 0, old: { durationMs: 1, shots: shots([0], [0]) }, new: cut }, 1, 7000).head, /no cut to compare by/);
+  assert.equal(verdict(sameMap(null), 10000, 10000).head, 'The same video, frame for frame');
+  assert.equal(verdict({ offsetMs: 0, scale: 1, found: null, confidence: 0, failed: 'why' }, 1, 1).level, 'warn');
 });

@@ -4,7 +4,8 @@
   import { thumbOf } from './lib/thumbs.js';
   import { ditherMask } from './lib/dither.js';
   import { heatCss } from './lib/play.js';
-  let { item, strip = null } = $props();
+  // field: draw that field; the big picture has its own under it
+  let { item, strip = null, field = true } = $props();
   let url = $state(null), shown = $state(false);
   $effect(() => {
     let alive = true;
@@ -16,7 +17,7 @@
   const mask = $derived(ditherMask(item.key));
 </script>
 
-<span class="dith" class:script={!item.video} style:mask-image={mask} style:-webkit-mask-image={mask} style:background={!item.video && strip ? heatCss(strip.buckets) : null}></span>
+{#if field}<span class="dith" class:script={!item.video} style:mask-image={mask} style:-webkit-mask-image={mask} style:background={!item.video && strip ? heatCss(strip.buckets) : null}></span>{/if}
 {#if url}<img src={url} alt="" class:on={shown} onload={() => (shown = true)} onerror={() => (url = null)} />{/if}
 
 <style>

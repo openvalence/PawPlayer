@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMMANDS, REPEATS, bound, keyLabel, keyName, keyOf, rebind } from '../src/lib/keys.js';
-import { DEFAULTS, loadPrefs, savePrefs } from '../src/lib/prefs.js';
+import { COMMANDS, REPEATS, bound, grouped, keyLabel, keyName, keyOf, rebind } from '../src/lib/keys.js';
+import { DEFAULTS, loadPrefs, prefsFrom, prefsText, savePrefs } from '../src/lib/prefs.js';
 import { LOOK } from '../src/lib/look.js';
 import { toVtt, subsText, subsLabel, audioList, pickAudio } from '../src/lib/tracks.js';
 
@@ -17,6 +17,14 @@ test('keys: no two commands share one at first, and a command given a key takes 
   for (const k of ['Escape', 'Shift+Escape', 'Pause', 'Tab', 'Shift+Shift', 'Ctrl+Control']) assert.equal(rebind({}, 'play', k), null, k);
   assert.equal(keyOf({ play: '' }, 'play'), '');
 });
+test('keys: one a person gave stays theirs when a new command starts with it', () => {
+  const own = { play: 's' }; // s is Small in the corner at first
+  assert.equal(bound(own).get('s'), 'play');
+  assert.equal(keyOf(own, 'mini'), '');
+});
+test('keys: every command is in one group of the sheet', () => {
+  assert.deepEqual(grouped().flatMap(([, ids]) => ids).sort(), Object.keys(COMMANDS).sort());
+});
 test('keys: names', () => {
   assert.equal(keyName({ key: 'O', ctrlKey: true }), 'Ctrl+o');
   assert.equal(keyName({ key: 'ArrowLeft', shiftKey: true }), 'Shift+ArrowLeft');
@@ -30,6 +38,12 @@ test('settings: kept, and junk is the default', () => {
   assert.deepEqual(loadPrefs(store), mine);
   savePrefs({ end: 'toString', step: 7, look: { theme: 'toString', low: 'red', cell: 3.5, scale: 1000, dither: 'no' }, card: ['nope'], keys: { nope: 'k', play: 3 } }, store);
   assert.deepEqual(loadPrefs(store), { ...DEFAULTS, card: [] });
+});
+test('settings: a file of them, and one that is not', () => {
+  const mine = { ...DEFAULTS, cue: { size: 'xl', at: 'top', ink: 'warm', back: 'edge' }, leave: 'mini', mini: { at: 'tl', w: 500 }, deck: 500, pad: { a: 'loop', l3: 'mark', n: '' } };
+  assert.deepEqual(prefsFrom(prefsText(mine)), mine);
+  assert.deepEqual(prefsFrom('{"format":"pawplayer-settings","prefs":{"cue":{"size":"toString"},"mini":{"at":"x","w":1},"deck":-3,"pad":{"a":"nope","zz":"play"}}}'), { ...DEFAULTS, mini: { at: 'br', w: 240 } });
+  for (const t of ['', 'null', '{}', '{"format":"pawplayer-settings"}']) assert.throws(() => prefsFrom(t), /not a file of PawPlayer settings/);
 });
 test('subtitles: .srt as WebVTT, the encodings and the names', () => {
   assert.equal(toVtt('\uFEFF1\r\n0:00:01,500 --> 00:00:03,000 X1:40\r\n{\\an8}Hi, 1,234\r\n'), 'WEBVTT\n\n1\n00:00:01.500 --> 00:00:03.000\nHi, 1,234\n');

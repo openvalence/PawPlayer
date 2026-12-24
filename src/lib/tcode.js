@@ -2,11 +2,13 @@
 // Rust (src-tauri/src/tcode.rs), or over a WebSocket from the page. It has the calls of intiface.js's bridge.
 // A move is "L05000I250": axis, place in four digits, ms. Moves of one tick go out as one line, so the axes start together.
 // StopAll holds each moving axis where it is now, stops the vibration, then sends DSTOP, which older firmware does not know.
+// beat() tells tcode.rs that the page is alive: it stops a device whose page has been silent for 1.2 s. Over a WebSocket there
+// is no such watch, and the firmware has none: a stroke ends by itself, a vibration goes on (unwatched).
 import { posOf } from './intiface.js';
 
 /** TCode axis, the channel it plays, its name on screen. */
 export const AXES = [['L0', 'stroke', 'Stroke'], ['L1', 'surge', 'Surge'], ['L2', 'sway', 'Sway'], ['R0', 'twist', 'Twist'], ['R1', 'roll', 'Roll'], ['R2', 'pitch', 'Pitch'], ['V0', 'vibrate', 'Vibration']];
-const TOP = 9999, HOLD_MS = 100, OPEN_MS = 5000, ASK = 'D0\nD1\nD2\n', ANSWER_MS = 1000;
+const TOP = 9999, HOLD_MS = 100, OPEN_MS = 5000, ASK = 'D0\nD1\nD2\n', ANSWER_MS = 1000, SILENT_MS = 900;
 
 /** What a device answered to D0, D1 and D2 -> {name, ids}: its first line that is not an axis, and the axes it lists. */
 export function readAnswer(text) {
@@ -18,7 +20,7 @@ export function readAnswer(text) {
 export function tcodeBridge({ via, host, invoke, WebSocketImpl = globalThis.WebSocket, now = () => performance.now(), answerMs = ANSWER_MS }) {
   const ls = { devices: new Set(), closed: new Set() }, moves = new Map();
   const on = (set) => (cb) => { set.add(cb); return () => set.delete(cb); };
-  let write = null, close = null, list = [], line = [], sent = null;
+  let write = null, close = null, list = [], line = [], sent = null, beatAt = null;
   const lost = (why) => { if (!write) return; write = close = null; list = []; for (const cb of ls.closed) cb(why); };
 
   async function openSocket() {
@@ -76,9 +78,13 @@ export function tcodeBridge({ via, host, invoke, WebSocketImpl = globalThis.WebS
       moves.set(feature, { from: last ? posOf(last, t) : null, to: position, ms, at: t });
       return put(place(lin.id, position, ms));
     },
+    unwatched: () => via === 'ws',
+    ...(via !== 'ws' && { async beat() { if (write) { beatAt = now(); await invoke('tcode_send', { line: '' }); } return false; } }),
     async stopAll() {
       if (!write) return;
       const t = now();
+      if (beatAt !== null && t - beatAt > SILENT_MS) moves.clear();   // tcode.rs may have stopped it since, so where it is is not known
+      beatAt = null;
       for (const l of list[0].linear) {
         const m = moves.get(l.feature), p = l.id[0] === 'V' ? 0 : m && t < m.at + m.ms ? posOf(m, t) : null;
         if (p == null) continue;

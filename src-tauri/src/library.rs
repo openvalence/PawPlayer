@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
@@ -25,6 +26,12 @@ fn open(p: &Path) -> std::io::Result<File> {
   OPENS.with(|n| n.set(n.get() + 1));
   File::open(p) // read only
 }
+
+/// How far the scan that runs is, for the page to show while it waits: files found, and packs and scripts read of those that
+/// have to be. All 0 between scans.
+static FOUND: AtomicUsize = AtomicUsize::new(0);
+static READ: AtomicUsize = AtomicUsize::new(0);
+static TO_READ: AtomicUsize = AtomicUsize::new(0);
 
 /// A frame's file is its id and this. The width is in it, so a frame kept at 320 px (`<id>.jpg`) is taken again once.
 const FRAME: &str = ".640.jpg";
@@ -44,7 +51,7 @@ pub struct Entry {
   seen: u64,
   #[serde(default)]
   info: Value,
-  /// a loose video's length and frame rate, from the page when it took the thumbnail
+  /// a video's width and height, and a loose one's length and frame rate, from the page when it took the thumbnail
   #[serde(default)]
   facts: Value,
 }
@@ -348,9 +355,11 @@ fn roots(folders: &[String]) -> Vec<&String> {
   folders.iter().enumerate().filter(|&(n, f)| !folders.iter().enumerate().any(|(m, g)| m != n && within(f, g) && (norm(f) != norm(g) || m < n))).map(|x| x.1).collect()
 }
 
-/// A scan's result: the items, the cache as it is after the scan, and the folders that could not be read.
+/// A scan's result: the items, the paths of the videos with no script (which are no items), the cache as it is after the
+/// scan, and the folders that could not be read.
 pub struct Scan {
   pub items: Vec<Value>,
+  pub bare: Vec<String>,
   pub cache: HashMap<String, Entry>,
   pub offline: Vec<String>,
 }
@@ -399,6 +408,7 @@ fn elsewhere(dirs: &[(&String, bool, Vec<Found>)], mut size_of: impl FnMut(&Foun
 pub fn scan(folders: &[String], old: &HashMap<String, Entry>, thumbs: &HashSet<String>) -> Scan {
   let mut cache: HashMap<String, Entry> = HashMap::new();
   let mut items = vec![];
+  let mut bare = vec![];
   let mut offline_roots = vec![];
   let t = now();
   let roots = roots(folders);
@@ -415,20 +425,26 @@ pub fn scan(folders: &[String], old: &HashMap<String, Entry>, thumbs: &HashSet<S
       }
       dirs = by_dir.into_values().collect();
     } else {
-      walk(Path::new(root), &mut |files| dirs.push(files));
+      walk(Path::new(root), &mut |files| {
+        FOUND.fetch_add(files.len(), Relaxed);
+        dirs.push(files)
+      });
     }
     all.extend(dirs.into_iter().map(|files| (root, offline, files)));
   }
+  // what the cache has of a file, when the file is as it was. A pack read before the index kept its tags is read again, once
+  let kept = |f: &Found, key: &str| old.get(key).filter(|o| o.size == f.size && o.mtime == f.mtime && !(o.info.get("created").is_some() && o.info.get("tags").is_none()));
+  let reads = |f: &Found| matches!(ext(&f.path).as_str(), "paw" | "pawpack" | "bean" | "funscript");
+  TO_READ.store(all.iter().flat_map(|(_, _, files)| files).filter(|f| reads(f) && kept(f, &f.path.to_string_lossy()).is_none()).count(), Relaxed);
   let mut fact = |f: &Found| -> Entry {
     let key = f.path.to_string_lossy().into_owned();
     if let Some(e) = cache.get(&key) {
       return e.clone();
     }
-    let e = match old.get(&key) {
-      // a pack read before the index kept its tags is read again, once
-      Some(o) if o.size == f.size && o.mtime == f.mtime && !(o.info.get("created").is_some() && o.info.get("tags").is_none()) => o.clone(),
-      o => Entry { size: f.size, mtime: f.mtime, seen: o.map_or(t, |o| o.seen), info: safe_info(&f.path, f.size), facts: Value::Null },
-    };
+    let e = kept(f, &key).cloned().unwrap_or_else(|| {
+      READ.fetch_add(reads(f) as usize, Relaxed);
+      Entry { size: f.size, mtime: f.mtime, seen: old.get(&key).map_or(t, |o| o.seen), info: safe_info(&f.path, f.size), facts: Value::Null }
+    });
     cache.insert(key, e.clone());
     e
   };
@@ -482,6 +498,13 @@ pub fn scan(folders: &[String], old: &HashMap<String, Entry>, thumbs: &HashSet<S
       it["paths"] = json!([it["path"]]);
       it["names"] = json!([fname(&f.path)]);
       it["video"] = i["video"].clone();
+      if it["video"].is_object() {
+        for k in ["width", "height"] {
+          if !e.facts[k].is_null() {
+            it["video"][k] = e.facts[k].clone();
+          }
+        }
+      }
       for k in ["tags", "artist", "characters"] {
         if !i[k].is_null() {
           it[k] = i[k].clone();
@@ -500,6 +523,7 @@ pub fn scan(folders: &[String], old: &HashMap<String, Entry>, thumbs: &HashSet<S
       }
       items.push(it);
     }
+    bare.extend(videos.iter().filter(|v| !by_video.contains_key(*v)).map(|v| v.to_string_lossy().into_owned()));
     for (v, mut scripts) in by_video {
       let Some(vf) = files.iter().find(|f| f.path == v) else { continue };
       let e = fact(vf);
@@ -540,7 +564,7 @@ pub fn scan(folders: &[String], old: &HashMap<String, Entry>, thumbs: &HashSet<S
       items.push(it);
     }
   }
-  Scan { items, cache, offline: offline_roots }
+  Scan { items, bare, cache, offline: offline_roots }
 }
 
 fn orphan_title(p: &Path) -> String {
@@ -590,7 +614,7 @@ impl Lib {
   fn thumbs(&self) -> PathBuf {
     self.dir.join("thumbs")
   }
-  /// {folders, offline, state, items}: the folders scanned now, the cache updated and saved when it changed.
+  /// {folders, offline, state, items, bare}: the folders scanned now, the cache updated and saved when it changed.
   pub fn scan(&self) -> Result<Value, String> {
     let _one = lock(&self.scanning);
     let (folders, old) = {
@@ -600,9 +624,13 @@ impl Lib {
     let thumbs: HashSet<String> = fs::read_dir(self.thumbs())
       .map(|d| d.flatten().filter_map(|e| e.file_name().to_str()?.strip_suffix(FRAME).map(String::from)).collect())
       .unwrap_or_default();
-    self.finish(scan(&folders, &old, &thumbs))
+    let r = scan(&folders, &old, &thumbs);
+    for n in [&FOUND, &READ, &TO_READ] {
+      n.store(0, Relaxed);
+    }
+    self.finish(r)
   }
-  /// A scan into the index. A loose video's facts saved while the scan ran (thumb_save) are kept: the scan began from the
+  /// A scan into the index. A video's facts saved while the scan ran (thumb_save) are kept: the scan began from the
   /// cache as it was before them.
   fn finish(&self, mut r: Scan) -> Result<Value, String> {
     let mut i = lock(&self.index);
@@ -616,7 +644,7 @@ impl Lib {
       i.files = r.cache;
       self.save(&i)?;
     }
-    Ok(json!({ "folders": i.folders, "offline": r.offline, "state": i.state, "items": r.items }))
+    Ok(json!({ "folders": i.folders, "offline": r.offline, "state": i.state, "items": r.items, "bare": r.bare }))
   }
   /// The page may ask for this path's file: it belongs to an item of the last scan, or it was opened or picked.
   pub fn allowed(&self, path: &str) -> bool {
@@ -645,10 +673,11 @@ impl Lib {
     i.folders.push(p);
     self.save(&i)
   }
-  /// {folders, state} as the index has them, with no scan, so a file opened at launch gets its pick at once.
+  /// {folders, state} as the index has them, with no scan, so a file opened at launch gets its pick at once; scan: how far
+  /// the one that runs is, {found, read, of}.
   pub fn index(&self) -> Value {
     let i = lock(&self.index);
-    json!({ "folders": i.folders, "state": i.state })
+    json!({ "folders": i.folders, "state": i.state, "scan": { "found": FOUND.load(Relaxed), "read": READ.load(Relaxed), "of": TO_READ.load(Relaxed) } })
   }
   pub fn set_folders(&self, f: impl FnOnce(&mut Vec<String>)) -> Result<(), String> {
     let mut i = lock(&self.index);
@@ -660,7 +689,7 @@ impl Lib {
     i.state = state;
     self.save(&i)
   }
-  /// A thumbnail and, for a loose video, its facts (length, frame rate) kept with the video's cache entry.
+  /// A thumbnail and the video's facts (width and height, a loose one's length and frame rate), kept with the file's cache entry.
   pub fn save_thumb(&self, id: &str, path: &str, facts: Value, jpeg: &[u8]) -> Result<(), String> {
     if !id.chars().all(|c| c.is_ascii_hexdigit()) {
       return Err("bad thumbnail id".into());
@@ -782,9 +811,11 @@ mod tests {
   fn items_from_a_folder_and_nothing_written() {
     let d = folder("items");
     let before = listing(&d);
-    let Scan { items, cache, offline } = scan(&[d.to_string_lossy().into_owned()], &HashMap::new(), &HashSet::new());
+    let Scan { items, bare, cache, offline } = scan(&[d.to_string_lossy().into_owned()], &HashMap::new(), &HashSet::new());
     assert!(offline.is_empty());
     assert_eq!(listing(&d), before, "the scan wrote nothing into the folder");
+    assert_eq!(bare.len(), 1, "a video with no script is named, not listed");
+    assert!(bare[0].ends_with("novideo.mp4"));
 
     let pack = by_kind(&items, "pack");
     assert_eq!(pack.len(), 1);
@@ -1003,6 +1034,19 @@ mod tests {
     assert_eq!(video(&lib.scan().unwrap())["thumb"], true);
     assert_eq!(lib.thumb(id).unwrap(), b"640 px");
     assert_eq!(fs::read_dir(lib.thumbs()).unwrap().count(), 1, "the old frame is deleted");
+  }
+
+  #[test]
+  fn a_packs_resolution_comes_with_its_frame_and_stays() {
+    let d = folder("size");
+    let lib = lib_on(&d, "size");
+    let pack = |v: &Value| v["items"].as_array().unwrap().iter().find(|i| i["kind"] == "pack").unwrap().clone();
+    let it = pack(&lib.scan().unwrap());
+    assert!(it["video"]["width"].is_null());
+    lib.save_thumb(it["thumbId"].as_str().unwrap(), it["path"].as_str().unwrap(), json!({ "width": 1920, "height": 1080 }), b"jpeg").unwrap();
+    assert_eq!(opens(|| drop(lib.scan().unwrap())), 0);
+    let v = pack(&lib.scan().unwrap())["video"].clone();
+    assert_eq!((&v["width"], &v["height"], &v["durationMs"]), (&json!(1920), &json!(1080), &json!(4004)));
   }
 
   #[test]

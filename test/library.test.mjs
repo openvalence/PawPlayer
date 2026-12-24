@@ -4,8 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stripCells } from '../src/lib/dither.js';
-import { HOME, ROWS, cleanShown, loadView, rowItems, rowName, sameShown, saveView } from '../src/lib/home.js';
-import { cardOf, pickedScript, query, recent, continuing, resumeAt, axesOf, haystack, stashItem, listKey, MARK, scriptInfo, namesOf, stashTwin, scriptsOf, listsIn, cleanState, deckOf } from '../src/lib/library.js';
+import { HOME, ROWS, cleanShown, listNames, loadView, moveKeys, orderOf, rowItems, rowName, sameShown, saveView, setOrder } from '../src/lib/home.js';
+import { atY, blocksOf, heightOf, onScreen, yOf } from '../src/lib/grid.js';
+import { named, offers, parts, tokenOf, wordsOf } from '../src/lib/search.js';
+import { addWatched, dayOf, loadWatched, problemsOf, spell, topBy, weeksOf } from '../src/lib/report.js';
+import { keyTimes } from '../src/lib/mp4.js';
+import { cardOf, pickedScript, query, recent, continuing, resumeAt, axesOf, haystack, stashItem, listKey, MARK, scriptInfo, namesOf, stashTwin, scriptsOf, listsIn, cleanState, deckOf, folderOf, groupsOf, merged, sift } from '../src/lib/library.js';
 import { stashClient } from '../src/lib/stash.js';
 import { buildFixture } from '../e2e/fixture.mjs';
 
@@ -206,18 +210,18 @@ test('the speed strip: a quiet part is empty, what was played is thin, nothing a
 
 test('the view is kept, and junk is the default', () => {
   const store = { v: null, getItem() { return this.v; }, setItem(_, v) { this.v = v; } };
-  const first = { view: 'wall', size: 300, sort: 'added', rev: false, seed: 1, views: [], home: HOME };
+  const first = { view: 'wall', size: 300, sort: 'added', rev: false, seed: 1, group: '', views: [], home: HOME, lists: [] };
   assert.deepEqual(loadView(store), first);
   store.v = '{"view":"shelves","size":420,"sort":"name"}'; // as 0.2 kept it
   assert.deepEqual(loadView(store), { ...first, view: 'shelves', size: 420, sort: 'name' });
-  const mine = { ...first, view: 'shelves', rev: true, seed: 9, views: [{ name: 'Best', ...cleanShown({ stars: 4, tags: ['Loop'], sort: 'stars', view: 'shelves' }) }], home: { wall: { hero: true, rows: ['view:Best', 'top', 'list:Evening'] }, shelves: { hero: false, rows: [] } } };
+  const mine = { ...first, view: 'shelves', rev: true, seed: 9, views: [{ name: 'Best', ...cleanShown({ stars: 4, tags: ['Loop'], sort: 'stars', view: 'shelves' }) }], home: { wall: { hero: false, rows: ['view:Best', 'top', 'list:Evening'] }, shelves: { hero: false, rows: [] }, list: { hero: true, rows: ['new'] } }, group: 'artist', lists: [{ name: 'Evening', keys: ['b', 'a'] }, { name: 'Empty', keys: [] }] };
   saveView(mine, store);
   assert.deepEqual(loadView(store), mine);
-  for (const junk of ['{"view":"x","size":9999,"sort":"toString","rev":1,"seed":"a","views":{},"home":[]}', 'null', '[]', '3', '{']) { store.v = junk; assert.deepEqual(loadView(store), first, junk); }
+  for (const junk of ['{"view":"x","size":9999,"sort":"toString","rev":1,"seed":"a","views":{},"home":[],"lists":[3,{"name":" "}],"group":"constructor"}', 'null', '[]', '3', '{']) { store.v = junk; assert.deepEqual(loadView(store), first, junk); }
   store.v = JSON.stringify({ views: [null, { name: 3 }, { name: ' ' }, { name: 'A', stars: 9, tags: 'x', kind: 'constructor', q: 5 }, { name: 'A', stars: 2 }], home: { wall: { hero: 'yes', rows: ['new', 'new', 'nope', 'toString', 'view:A', 'view:gone', 'list:', 7] } } });
   const v = loadView(store);
   assert.deepEqual(v.views, [{ name: 'A', ...cleanShown({}) }]);
-  assert.deepEqual(v.home, { wall: { hero: false, rows: ['new', 'view:A'] }, shelves: HOME.shelves });
+  assert.deepEqual(v.home, { wall: { hero: true, rows: ['new', 'view:A'] }, shelves: HOME.shelves, list: HOME.list });
   assert.ok(sameShown({ tags: [] }, {}) && !sameShown({ q: 'a' }, {}));
 });
 
@@ -261,4 +265,81 @@ test('the scripts of an item as the player lists them: beans first, an axis file
   assert.deepEqual(l.map((s) => s.name), ['clip.bean', 'clip.nohash.bean', 'clip.funscript']);
   assert.deepEqual([l[0].match, l[1].match, l[2].match, l[2].axes, l[2].peak], ['exact', 'coarse', undefined, ['stroke', 'roll'], 300]);
   assert.equal(scriptsOf(broken).length, 0);
+});
+
+test('groups: by artist, tag, rating, length, month and folder, those with none last, the sort kept inside', () => {
+  const items = [row('a', { artist: 'Zed', tags: ['Loop', 'POV'], added: Date.UTC(2026, 4, 9), video: { durationMs: 4 * 60000 } }), row('b', { artist: 'abe', tags: ['loop'], added: Date.UTC(2026, 4, 20) }), row('c', { added: Date.UTC(2025, 11, 9), video: { durationMs: 70 * 60000 } })];
+  const deck = sift(deckOf(items, { b: { stars: 5 }, a: { stars: 2 } }), { sort: 'name', rev: true });
+  const by = (k) => groupsOf(deck, k).map((g) => [g.name, g.rows.map((r) => r.item.key).join('')]);
+  assert.deepEqual(by('artist'), [['abe', 'b'], ['Zed', 'a'], ['No artist', 'c']]);
+  assert.deepEqual(by('tag'), [['loop', 'ba'], ['POV', 'a'], ['No tag', 'c']], 'an item is in the group of each of its tags, whatever the capitals');
+  assert.deepEqual(by('stars'), [['Rated 5', 'b'], ['Rated 2', 'a'], ['Not rated', 'c']]);
+  assert.deepEqual(by('length').map(([n, k]) => [n, k]), [['Under 5 minutes', 'ba'], ['An hour or longer', 'c']]);
+  assert.deepEqual(by('month').map(([, k]) => k), ['ba', 'c'], 'the newest first');
+  assert.deepEqual(by(''), [['', 'cba']]);
+  assert.deepEqual([folderOf({ path: 'C:\\Lib\\Loops\\a.paw', folder: 'C:\\Lib' }), folderOf({ path: 'C:\\Lib\\a.paw', folder: 'C:\\Lib' }), folderOf({ path: '/v/lib/x/y/a.paw', folder: '/v/lib/' }), folderOf({ kind: 'stash' })], ['Lib\\Loops', 'Lib', 'lib/x/y', 'Stash']);
+});
+test('the grid: blocks with headings, only what is on screen, and the card at a height and back', () => {
+  const g = (name, n) => ({ name, rows: Array.from({ length: n }, (_, i) => `${name}${i}`) }), B = blocksOf([g('a', 7), g('b', 1), g('c', 300)], 3, 100, 40);
+  assert.deepEqual(B.map((b) => [b.y, b.h, b.from]), [[0, 340, 0], [340, 140, 7], [480, 10040, 8]]);
+  assert.equal(heightOf(B), 10520);
+  assert.deepEqual(onScreen(B, 3, 100, 260, 500).map((s) => [s.block.name, s.first, s.cards.join()]), [['a', 6, 'a6'], ['b', 0, 'b0'], ['c', 0, '']]);
+  assert.deepEqual(onScreen(B, 3, 100, 5000, 5300).map((s) => [s.first, s.cards.length]), [[132, 12]]);
+  for (const y of [40, 95, 240, 380, 520, 1234, 9999]) assert.equal(Math.round(yOf(B, 3, 100, atY(B, 3, 100, y))), y);
+  assert.deepEqual([atY([], 3, 100, 5), heightOf([]), onScreen([], 3, 100, 0, 9)], [{ n: 0, part: 0 }, 0, []]);
+});
+test('search: words before a colon offer their names with what each leaves, and a match is marked', () => {
+  assert.deepEqual([tokenOf('loop tag:an'), tokenOf('TAG:'), tokenOf('nope:x'), tokenOf('C:\\x tag'), wordsOf('two words axis:r'), wordsOf('a:b')], [{ before: 'loop ', key: 'tag', part: 'an' }, { before: '', key: 'tag', part: '' }, null, null, 'two words', 'a:b']);
+  const f = { q: '', tags: ['solo'], kind: '' }, ctx = { items, deck: deckOf(items, {}), lists: ['Evening'], f };
+  assert.deepEqual(offers(tokenOf('tag:t'), ctx).map((o) => [o.name, o.n, o.set]), [['Test pattern', 1, { tags: ['solo', 'Test pattern'] }], ['Animated', 1, { tags: ['solo', 'Animated'] }]], 'what starts with it first; Solo is on already');
+  assert.deepEqual(offers(tokenOf('list:'), ctx), [], 'a list that would leave nothing');
+  assert.deepEqual(offers(tokenOf('stars:'), ctx), []);
+  assert.deepEqual(named('studio', { ...ctx, f: { ...f, tags: [] } }).map((o) => [o.key, o.name, o.n]), [['artist', 'Fixture Studio', 1], ['artist', 'Pack Studio', 1]]);
+  assert.deepEqual(named('s', ctx), []);
+  assert.deepEqual([parts('Slow Garden (x)', 'gar (x'), parts('Slow', '')], [[['Slow ', false], ['Gar', true], ['den ', false], ['(x', true], [')', false]], [['Slow', false]]]);
+});
+test('a list: its order is kept apart from who is in it', () => {
+  const items = ['a', 'b', 'c', 'd'].map((k, i) => row(k, { added: i })), state = { a: { lists: ['L'] }, b: { lists: ['L'] }, d: { lists: ['L', 'M'] } };
+  const lists = setOrder([{ name: 'Empty', keys: [] }], 'L', ['b', 'gone', 'a']), keys = (o) => query(items, state, { list: 'L', sort: 'hand', order: orderOf(lists, 'l'), ...o }).map((r) => r.item.key).join('');
+  assert.deepEqual([keys(), keys({ rev: true })], ['bad', 'dab'], 'one with no place is last');
+  assert.deepEqual(listNames(lists, state), ['Empty', 'L', 'M']);
+  assert.deepEqual([moveKeys([1, 2, 3, 4, 5], [4], 1), moveKeys([1, 2, 3, 4, 5], [1, 3], 5), moveKeys([1, 2, 3], [2], 1), moveKeys([1, 2, 3], [2], 2)], [[1, 4, 2, 3, 5], [2, 4, 5, 1, 3], [1, 2, 3], [1, 2, 3]]);
+  assert.deepEqual(rowItems('list:L', { items, state, deck: deckOf(items, state), views: [], seed: 1, lists }).map((i) => i.key), ['b', 'a', 'd']);
+});
+test('a rescan that changed nothing gives the same items, and one change one new item', () => {
+  const old = [row('a'), row('b')], again = structuredClone(old);
+  assert.equal(merged(old, again), old);
+  again[1].video.width = 640;
+  const next = merged(old, again);
+  assert.ok(next !== old && next[0] === old[0] && next[1] === again[1]);
+  assert.equal(merged(old, [old[0]]).length, 1);
+});
+test('the time played: counted by day and item since the first time, by week from Monday, junk left out', () => {
+  const store = { v: null, getItem() { return this.v; }, setItem(_, v) { this.v = v; } }, thursday = new Date(2026, 11, 24, 12).getTime();
+  assert.deepEqual(loadWatched(store), { since: null, days: {}, items: {} });
+  assert.ok(weeksOf(loadWatched(store), thursday).every((w) => w.before && !w.ms));
+  addWatched('a', 60000, store, thursday - 8 * 86400000);
+  addWatched('a', 30000, store, thursday);
+  addWatched('b', 1000.4, store, thursday);
+  addWatched(null, 9, store, thursday);
+  const w = loadWatched(store), weeks = weeksOf(w, thursday);
+  assert.deepEqual(w, { since: thursday - 8 * 86400000, days: { '2026-12-16': 60000, '2026-12-24': 31000 }, items: { a: 90000, b: 1000 } });
+  assert.deepEqual([weeks.length, dayOf(weeks.at(-1).from), weeks.at(-1).ms, weeks.at(-2).ms, weeks.at(-2).before, weeks.at(-3).before], [26, '2026-12-21', 31000, 60000, false, true]);
+  store.v = '{"since":"x","days":{"2026-12-24":-1,"nope":5,"2026-12-23":7},"items":[3]}';
+  assert.deepEqual(loadWatched(store), { since: null, days: { '2026-12-23': 7 }, items: {} });
+  assert.deepEqual([spell(40000), spell(12.2 * 60000), spell(185 * 60000)], ['40 s', '12 min', '3 h 05 min']);
+  assert.deepEqual(topBy(deckOf([row('a'), row('b'), row('c'), row('b')], { a: { plays: 1 }, b: { plays: 3 } }), (r) => r.st?.plays).map((r) => [r.item.key, r.v]), [['b', 3], ['a', 1]]);
+});
+test('problems: each kind once with its rows, and a library with none has none', () => {
+  const twin = { ...pack, key: 'x', path: 'D:/lib/again.paw' }, known = { ...loose, video: { ...loose.video, size: 5, durationMs: 4004, fps: [30000, 1001], frames: 120 } };
+  const found = problemsOf(deckOf([pack, twin, known, alone, broken, stash], {}), { offline: ['D:/lib'], bare: ['D:/lib/new/x.mp4'] });
+  assert.deepEqual(found.map((g) => [g.id, g.rows.map((r) => r.name)]), [['offline', ['D:/lib']], ['error', ['broken']], ['match', ['scene']], ['alone', ['alone']], ['twice', ['clip', 'clip']], ['bare', ['x.mp4']]]);
+  assert.deepEqual([found[0].rows[0].note, found[1].rows[0].note, found[2].rows[0].note], ['5 items', 'No script in it can be read. broken.bean: not JSON', 'scene.wrong.bean']);
+  assert.deepEqual(problemsOf(deckOf([pack, { ...stash, video: { ...stash.video, size: pack.video.size } }], {})), [], 'a pack that is in Stash too is meant to be');
+});
+test('the keyframes of an MP4, in s and inside their frame', async () => {
+  const k = await keyTimes(new Blob([fx.video]));
+  assert.ok(k.length >= 1 && k[0] > 0 && k[0] < 0.034, String(k));
+  assert.ok(k.every((t, i) => !i || t > k[i - 1]) && k.at(-1) < 4.004);
+  assert.deepEqual(await keyTimes(new Blob(['not a video, only text'])), []);
 });

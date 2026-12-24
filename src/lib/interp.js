@@ -62,6 +62,20 @@ export function wander(K) {
   return out;
 }
 
+/** The stroke's speed as a strength, for a vibration: 1000 at 400 % of the stroke a second, 0 where it holds still.
+ *  [[ms, 0..1000]], a point in the middle of every stretch. */
+export function speedOf(K) {
+  if (!K?.length) return null;
+  const out = [[K[0][0], 0]];
+  for (let i = 1; i < K.length; i++) {
+    const [a, p] = K[i - 1], [b, q] = K[i], v = Math.min(1000, Math.round((Math.abs(q - p) * 250) / (b - a)));
+    if (!v && b - a > 400) out.push([a + 200, 0], [b - 200, 0]);   // still: off soon after it stops, until just before it goes on
+    else out.push([Math.round((a + b) / 2), v]);
+  }
+  out.push([K[K.length - 1][0] + 1, 0]);
+  return out.filter((x, i) => !i || x[0] > out[i - 1][0]);
+}
+
 /** Where nothing moves for minMs or more: [{a, b}], b being where the motion starts again. channels: {name: [[ms, 0..1000]]}.
  *  What comes after the last move is not one: the video ends there. */
 export function quietParts(channels, minMs = 15000) {
@@ -104,6 +118,56 @@ export function reshape(s, { stretch = 0, strokes = 'all', gaps = 'none' } = {})
     const n = Math.max(1, Math.round((b.at - a.at) / every / 2)) * 2, step = (b.at - a.at) / n, away = a.pos > 50 ? 25 : 75;
     for (let k = 1; k < n; k++) out.push({ at: Math.round(a.at + k * step), pos: k % 2 ? away : 100 - away });
     out.push(b);
+  }
+  return out;
+}
+
+/** What becomes of strokes faster than the speed limit: id: [name, what it does]. */
+export const OVER = {
+  short: ['Shorter', 'Both ends of a stroke that is too fast come in, so it keeps its middle and its beat'],
+  fewer: ['Fewer', 'Fast strokes are played as one of every three or five, as deep as the limit allows'],
+  clip: ['Cut off', 'A stroke that is too fast is cut off where the limit stops it, so fast parts drift to one side'],
+};
+/** s [{at, pos 0..100}] with every stroke at `max` (pos a second) or slower: `how` is a key of OVER, 'clip' leaves it to the
+ *  scheduler, which holds the limit whatever comes out of here. A stroke is from one turn to the next; the points inside it
+ *  keep their share of it. Every time in the result is one of the script's. */
+export function underLimit(s, max, how) {
+  if (!(max > 0) || how === 'clip' || s.length < 2) return s;
+  const v = (a, b) => (Math.abs(b.pos - a.pos) * 1000) / (b.at - a.at), slow = max * 1.0001;
+  let T = s.flatMap((p, i) => (!i || i === s.length - 1 || (p.pos - s[i - 1].pos) * (s[i + 1].pos - p.pos) <= 0 ? [{ at: p.at, pos: p.pos, i }] : []));
+  if (!T.some((p, i) => i && v(T[i - 1], p) > slow)) return s;
+  const after = new Map(T.map((p, i) => [p.i, T[i + 1]?.i]));   // the turn after each, before any is left out
+  if (how === 'fewer') {
+    const out = [T[0]];
+    for (let i = 0; i < T.length - 1;) {
+      let j = i + 1;   // an odd number of strokes later it goes the same way; only while what is skipped is too fast as well
+      if (v(T[i], T[j]) > slow) while (j + 2 < T.length && v(out.at(-1), T[j]) > slow && v(T[j], T[j + 1]) > slow) j += 2;
+      out.push(T[j]);
+      i = j;
+    }
+    T = out;
+  }
+  const was = T, now = T.map((p) => ({ ...p }));
+  for (let pass = 0; pass < 6; pass++) {   // a turn comes in as far as the faster of its two strokes needs; then again, for what that changed
+    const to = now.map((p) => p.pos);
+    let done = true;
+    for (let i = 1; i < now.length; i++) {
+      const a = now[i - 1], b = now[i], x = v(a, b);
+      if (!(x > slow)) continue;
+      done = false;
+      const mid = (a.pos + b.pos) / 2, near = (q, p) => { const n = mid + ((p.pos - mid) * max) / x; return Math.abs(n - p.pos) > Math.abs(q - p.pos) ? n : q; };
+      to[i - 1] = near(to[i - 1], a); to[i] = near(to[i], b);
+    }
+    if (done) break;
+    now.forEach((p, i) => { p.pos = to[i]; });
+  }
+  const out = [];
+  for (let k = 0; k < now.length; k++) {
+    out.push({ at: now[k].at, pos: now[k].pos });
+    const a = was[k], b = was[k + 1];
+    if (!b || a.pos === b.pos || after.get(a.i) !== b.i) continue;   // the last, a hold, or one stroke made of more
+    if (now[k].pos === a.pos && now[k + 1].pos === b.pos) out.push(...s.slice(a.i + 1, b.i));
+    else for (const p of s.slice(a.i + 1, b.i)) out.push({ at: p.at, pos: now[k].pos + ((p.pos - a.pos) / (b.pos - a.pos)) * (now[k + 1].pos - now[k].pos) });
   }
   return out;
 }

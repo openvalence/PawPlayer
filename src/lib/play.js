@@ -16,13 +16,15 @@ export function graphPoints(K, t0, t1, w, h) {
   return pts.map(([t, p]) => `${(((t - t0) / (t1 - t0)) * w).toFixed(1)},${(h - (p / 1000) * h).toFixed(1)}`).join(' ');
 }
 
-/** The speed of the motion per bucket, in funscript units a second (0..100 is the whole stroke): the fastest segment in each share. */
-export function heatBuckets(K, durationMs, n = 240) {
+/** The speed of the motion per bucket, in funscript units a second (0..100 is the whole stroke): the fastest segment in each share
+ *  of the durationMs from `start` on. */
+export function heatBuckets(K, durationMs, n = 240, start = 0) {
   const out = new Array(n).fill(0);
   if (!K?.length || !(durationMs > 0)) return out;
   for (let i = 1; i < K.length; i++) {
-    const [ta, a] = K[i - 1], [tb, b] = K[i];
-    if (tb <= ta) continue;
+    const [ma, a] = K[i - 1], [mb, b] = K[i], ta = ma - start, tb = mb - start;
+    if (tb <= ta || tb <= 0) continue;
+    if (ta >= durationMs) break;
     const ups = (Math.abs(b - a) * 100) / (tb - ta);
     const from = Math.max(0, Math.floor((ta / durationMs) * n)), to = Math.min(n, Math.max(from + 1, Math.ceil((tb / durationMs) * n)));
     for (let j = from; j < to; j++) out[j] = Math.max(out[j], ups);
@@ -69,6 +71,20 @@ export function sectionLanes(sections) {
     ends[lane] = s.t1;
     return { ...s, lane };
   });
+}
+
+/** Sections as chapters: [{name, t0, t1, kind}] in the order they start, each once, with a name to read: the label, else what kind it is. */
+export function chaptersOf(sections) {
+  const seen = new Set();
+  return [...(sections || [])].sort((a, b) => a.t0 - b.t0 || b.t1 - a.t1).map((s) => ({ name: (s.label || s.name || 'Chapter').replace(/^./, (c) => c.toUpperCase()), t0: s.t0, t1: s.t1, kind: s.name }))
+    .filter((c) => { const k = `${c.name}|${c.t0}|${c.t1}`; return !seen.has(k) && seen.add(k); });
+}
+/** The chapter at t: of those that cover it the one that started last; null between two. */
+export const chapterAt = (chapters, t) => chapters.findLast((c) => t >= c.t0 && t < c.t1) ?? null;
+/** Where the next chapter (d 1) or the one before (d -1) starts, or null. Back goes to the start of this one first, as a CD player does. */
+export function chapterFrom(chapters, t, d) {
+  const starts = [...new Set(chapters.map((c) => c.t0))];
+  return (d > 0 ? starts.find((s) => s > t + 250) : starts.findLast((s) => s < t - 1500)) ?? null;
 }
 
 /** The length of the script's own motion: the last keyframe over every channel, ms. */

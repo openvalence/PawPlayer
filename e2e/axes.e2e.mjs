@@ -21,14 +21,14 @@ const files = [film, out('axes.funscript'), out('axes.twist.funscript')];
 writeFileSync(files[1], script(5, 95)); writeFileSync(files[2], script(80, 20));
 
 const dev = await fakeTcode();
-const server = await preview({ preview: { port: 4186, strictPort: true, host: '127.0.0.1' } });
+const server = await preview({ preview: { port: 0, host: '127.0.0.1' } });
 const browser = await launch({ args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required'] });
 try {
   const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } }), errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   const at = () => p.evaluate(() => document.querySelector('video.film').currentTime);
   const to = (s, play) => p.evaluate(([x, go]) => new Promise((ok) => { const v = document.querySelector('video.film'); v.pause(); v.onseeked = () => { v.onseeked = null; if (go) v.play(); ok(); }; v.currentTime = x; }), [s, play]);
-  await p.goto('http://127.0.0.1:4186/');
+  await p.goto(server.resolvedUrls.local[0]);
   await p.setInputFiles('[data-testid=file-input]', files);
   await p.waitForFunction(() => document.querySelector('video.film')?.currentTime > 0);
   assert.equal(await p.locator('[data-testid=script]').count(), 0, 'the two files are one script');
@@ -47,11 +47,14 @@ try {
 
   // connect: the device's name and its axes
   await p.keyboard.press('d');
-  await p.selectOption('#bridge', 'tcode');
+  await p.check('[data-testid=bridge-tcode]');
   assert.deepEqual(await p.$$eval('#via option', (o) => o.map((x) => x.value)), ['ws'], 'a page alone has no serial port and no UDP');
   await p.fill('[data-testid=device-url]', dev.host);
   await p.locator('.device-pane').screenshot({ path: out('axes-off.png') });
   await p.click('[data-testid=device-connect]');
+  await p.click('[data-testid=preset]:text-is("As scripted")');
+  await p.click('[data-testid=device-all]');
+  await p.click('[data-testid=tab-axes]');
   await p.waitForSelector('[data-testid=axis-twist]');
   assert.match(await p.textContent('.head0 [data-testid=device-open]'), /Fake SR6/);
   assert.equal(await p.locator('[data-testid^=axis-]').count(), 6);
@@ -91,7 +94,7 @@ try {
   await p.waitForTimeout(100);
   assert.equal(dev.got.at(-1), 'DSTOP\n');
   // after a pause the stroke goes to the bottom
-  await p.click('.device-pane summary');
+  await p.click('[data-testid=tab-setup]');
   await p.selectOption('[data-testid=device-park]', 'bottom');
   await to(21, false);
   await p.check('[data-testid=device-on]');

@@ -8,7 +8,7 @@
 //  - files dropped on the window open (CDP's drag events, with real file paths)
 //  - Open from Stash against the fake Stash goes through Rust: no CORS preflight reaches Stash
 //  - the library opens first: a folder of fixtures lists its cards with frame, strip, length and axes, search narrows
-//    them, a card plays, Esc goes back, and the recent row has it with its position; nothing is written in the folder
+//    them, a card plays, Esc goes back, and the big picture is it with its position; nothing is written in the folder
 //  - device playback: D opens the panel; through a fake Intiface Central the playing video sends LinearCmd, Shift+Esc
 //    stops all from a field and so does Pause; the window closes while connected, without hanging
 // Run: npm run build:app && node e2e/desktop.e2e.mjs
@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { start, launchAgain, DIR } from './shell.mjs';
 import { buildFixture, buildBigPack } from './fixture.mjs';
-import { startFakeStash, fakeLibrary, stashPanel, still } from './fakestash.mjs';
+import { startFakeStash, fakeLibrary, stashPanel, connectStash, still } from './fakestash.mjs';
 import { fakeIntiface, STROKER } from './fakeintiface.mjs';
 import { addFiles, emptySession, sourcesOf, evaluateSource } from '../src/lib/load.js';
 import { positionAt } from '../src/lib/play.js';
@@ -141,7 +141,7 @@ try {
   await a.page.waitForFunction(() => document.fullscreenElement?.matches('.app'));
   await a.page.keyboard.press('/');
   assert.equal(await a.page.isVisible('[data-testid=stash]'), true);
-  await a.page.waitForFunction(() => document.activeElement?.dataset.testid === 'stash-q');
+  await a.page.waitForFunction(() => document.activeElement?.id === 'stash-url'); // no connection yet
   await stashPanel(a.page);
   await a.page.evaluate(() => document.activeElement.blur());
   await a.page.keyboard.press('Escape');
@@ -274,7 +274,7 @@ try {
   await a.page.waitForFunction((s) => document.querySelectorAll('[data-testid=grid] [data-testid=card]').length === 1 && document.querySelector(s), pack);
   await a.page.fill('[data-testid=lib-q]', '');
   await a.page.evaluate(() => document.activeElement.blur());
-  // a card plays its item; Esc goes back to the library, which has it in the recent row with how far it got
+  // a card plays its item; Esc goes back to the library, which has it as the big picture with how far it got
   await a.page.click(pack);
   await ready(a.page);
   assert.match(await a.page.textContent('[data-testid=status]'), /clip\.paw · clip\.mp4 · playing clip\.bean/);
@@ -282,12 +282,12 @@ try {
   await at(a.page, 2.5);
   await a.page.keyboard.press('Escape');
   await a.page.waitForSelector('[data-testid=library]');
-  const recentPack = '[data-testid=recent] [data-testid=card]';
-  await a.page.waitForSelector(`${recentPack} [data-testid=progress]`);
-  assert.equal(await a.page.locator(recentPack).count(), 1);
+  const recentPack = '[data-testid=hero-play]';
+  await a.page.waitForSelector('[data-testid=hero-at]');
+  assert.equal(await a.page.locator('[data-testid=recent]').count(), 0, 'and in no row under it');
   assert.equal(await a.page.getAttribute(recentPack, 'data-key'), 'paw:clip.paw:2026-12-14T12:00:00.000Z');
-  assert.ok(Math.abs(Number(await a.page.getAttribute(`${recentPack} [data-testid=progress]`, 'data-p')) - 2500 / 4004) < 0.01);
-  // the recent card resumes where it stopped, on the script picked last
+  assert.ok(Math.abs(Number(await a.page.getAttribute('[data-testid=hero-at]', 'data-p')) - 2500 / 4004) < 0.01);
+  // Resume goes on where it stopped, on the script picked last
   await a.page.click(recentPack);
   await ready(a.page);
   const back2 = await vget(a.page, (v) => v.currentTime); // it played on for the moment before the pause
@@ -339,10 +339,7 @@ try {
   const fake = await startFakeStash(fakeLibrary(fx));
   try {
     await stashPanel(a.page);
-    await a.page.fill('#stash-url', fake.url);
-    await a.page.fill('#stash-key', 'test-key');
-    await a.page.click('text=Test');
-    await a.page.waitForFunction(() => /Connected to Stash/.test(document.querySelector('[data-testid=stash-test]')?.textContent));
+    await connectStash(a.page, fake.url);
     await a.page.waitForFunction(() => document.querySelector('[data-testid=stash-scenes] .b')?.textContent === '2 beans');
     await shot(a.page, 'stash-list.png');
     await a.page.click('[data-testid=stash-scenes] button >> text=Fixture clip');
@@ -385,15 +382,16 @@ try {
     const P = a.page, connected = () => P.waitForSelector('[data-testid=device-list] [aria-selected=true]');
     await P.keyboard.press('d');
     await P.waitForSelector('[data-testid=device-panel]');
-    assert.deepEqual(await P.$$eval('#bridge option', (o) => o.map((x) => x.value)), ['embedded', 'intiface', 'tcode', 'valence']);
+    assert.deepEqual(await P.$$eval('[name=bridge]', (o) => o.map((x) => x.value)), ['embedded', 'intiface', 'tcode', 'valence']);
     assert.equal(await P.locator('[data-testid=device-on]').count(), 0, 'nothing to turn on before a connect');
-    await P.selectOption('#bridge', 'intiface');
+    await P.check('[data-testid=bridge-intiface]');
     await P.fill('[data-testid=device-url]', ifc.url);
     await P.press('[data-testid=device-url]', 'Enter');
     await connected();
     assert.equal(await P.isChecked('[data-testid=device-on]'), false, 'playback stays off');
     // [ and ] step the offset 10 ms; Shift+Esc from a field pauses the video and stops every device
-    await P.click('.device-pane summary');
+    await P.click('[data-testid=device-all]');
+    await P.click('[data-testid=tab-timing]');
     await P.click('[data-testid=device-state]');
     await P.keyboard.press(']'); await P.keyboard.press(']'); await P.keyboard.press('[');
     assert.equal(await P.inputValue('[data-testid=device-offset]'), '10');
@@ -411,9 +409,9 @@ try {
     // the video drives the stroker; Pause stops all
     await P.check('[data-testid=device-on]');
     await P.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 0; return v.play(); });
-    await P.waitForFunction(() => document.querySelector('video').currentTime > 2);
+    await P.waitForFunction(() => document.querySelector('video').currentTime > 2.6); // the first move takes up to 1.5 s of it
     const moves = ifc.got.filter((m) => m.type === 'LinearCmd');
-    assert.ok(moves.length >= 10 && moves.length <= 40, `${moves.length} moves in 2 s of video (85 ms sub-steps)`);
+    assert.ok(moves.length >= 10 && moves.length <= 40, `${moves.length} moves in 2.6 s of video (85 ms sub-steps)`);
     assert.ok(moves.every((m) => m.DeviceIndex === 3 && m.Vectors[0].Position >= 0 && m.Vectors[0].Position <= 1));
     assert.ok(moves[0].Vectors[0].Duration >= 1000, 'the first move, from an unknown position, takes 1 s or more');
     await shot(P, 'device-intiface.png');

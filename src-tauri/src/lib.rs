@@ -302,7 +302,7 @@ mod commands {
     r
   }
   static CANCEL: AtomicBool = AtomicBool::new(false);
-  /// Saves an edit plan (edit.rs), off the UI thread; "edit-progress" events carry 0..1. Every file it reads is one the
+  /// Saves an edit plan (edit.rs), off the UI thread; "edit-progress" events carry {p: 0..1, step, name}. Every file it reads is one the
   /// page may read; where it writes is decided by edit::dest_rule.
   #[tauri::command]
   pub async fn edit_save(window: tauri::WebviewWindow, lib: L<'_>, plan: crate::edit::Plan) -> Result<Value, String> {
@@ -541,6 +541,7 @@ pub fn run() {
       paw_buttplug::commands::bp_scan,
       paw_buttplug::commands::bp_devices,
       paw_buttplug::commands::bp_linear,
+      paw_buttplug::commands::bp_beat,
       paw_buttplug::commands::bp_stop_all
     ]));
   app.run(context).expect("PawPlayer could not start");

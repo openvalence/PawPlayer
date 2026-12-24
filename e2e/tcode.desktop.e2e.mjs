@@ -18,7 +18,7 @@ try {
   await P.waitForFunction(() => document.querySelector('video.film')?.readyState >= 2);
   await P.evaluate(() => document.querySelector('video.film').pause());
   await P.keyboard.press('d');
-  await P.selectOption('#bridge', 'tcode');
+  await P.check('[data-testid=bridge-tcode]');
   await P.waitForFunction(() => document.querySelector('#via').value === 'udp');   // the choice made when there is no port
   assert.deepEqual(await P.$$eval('#via option', (o) => o.map((x) => x.value)), ['udp', 'ws'], 'no serial port is listed');
   const wrong = `127.0.0.1:${other.address().port}`;
@@ -28,6 +28,8 @@ try {
   assert.deepEqual(expected(), [`the app: a TCode device on udp ${wrong}`]);
   await P.fill('[data-testid=device-url]', dev.host);
   await P.click('[data-testid=device-connect]');
+  await P.click('[data-testid=device-all]');
+  await P.click('[data-testid=tab-axes]');
   await P.waitForSelector('[data-testid=axis-roll]');
   await P.check('[data-testid=device-on]');
   await P.evaluate(() => { const v = document.querySelector('video.film'); v.currentTime = 0; return v.play(); });

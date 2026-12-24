@@ -208,11 +208,11 @@ async function shots(width, height) {
     await shot(p, 'stash-not-connected');
     await p.fill('#stash-url', fake.url);
     await p.fill('#stash-key', 'test-key');
-    await p.click('text=Test');
+    await p.click('[data-testid=stash-connect]');
     await p.waitForFunction(() => document.querySelectorAll('[data-testid=stash-scenes] .b.ok').length === 5);
     await shot(p, 'stash-tagged');
-    await p.uncheck('[data-testid=stash-tagged]');
-    await p.waitForFunction(() => document.querySelectorAll('[data-testid=stash-scenes] button').length === 25);
+    await p.click('[data-testid=stash-all]');
+    await p.waitForFunction(() => document.querySelectorAll('[data-testid=stash-scenes] button').length >= 25);
     await sleep(500);
     await shot(p, 'stash-all-scenes');
   });

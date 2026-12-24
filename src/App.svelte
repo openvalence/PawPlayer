@@ -3,38 +3,44 @@
   import { scanShots } from './lib/align.js';
   import { matchBean } from './vendor/paw.js';
   import { videoClock, frameStep } from './lib/clock.js';
-  import { AHEAD, ENDS, FITS, SPANS, TALL, loadPrefs, savePrefs } from './lib/prefs.js';
-  import { REPEATS, COMMANDS, keyName, keyLabel, keyOf, bound } from './lib/keys.js';
+  import { AHEAD, DECK, loadPrefs, savePrefs } from './lib/prefs.js';
+  import { REPEATS, keyName, keyLabel, keyOf, bound } from './lib/keys.js';
   import { pictureRoom } from './lib/room.js';
-  import { INTERP, quietParts } from './lib/interp.js';
-  import { isSubs, toVtt, subsLabel, audioList, pickAudio } from './lib/tracks.js';
-  import { padReader } from './lib/pad.js';
+  import { quietParts } from './lib/interp.js';
+  import { isSubs, toVtt, cuesVtt, language, audioList } from './lib/tracks.js';
+  import { mp4Subs } from './lib/mp4.js';
+  import { commandOf, padReader } from './lib/pad.js';
+  import { PLAIN, cleanPic, filterOf, findBorders, held, isPlain, place as placePic, ratioOf, zoomAt } from './lib/picture.js';
+  import { gestures } from './lib/gesture.js';
   import { ditherTile, ditherVars, lineAt } from './lib/dither.js';
   import { applyLook } from './lib/look.js';
   import PlayerMenu from './PlayerMenu.svelte';
   import Glow from './Glow.svelte';
-  import Queue from './Queue.svelte';
+  import Transport from './Transport.svelte';
+  import Options from './Options.svelte';
+  import Details from './Details.svelte';
+  import Motion from './Motion.svelte';
   import Sim from './Sim.svelte';
+  import Subs from './Subs.svelte';
+  import Mini from './Mini.svelte';
+  import Sheet from './Sheet.svelte';
   import { thumbOf } from './lib/thumbs.js';
-  import { positionAt, heatBuckets, sectionLanes, motionEnd, scriptStats, clock, hms } from './lib/play.js';
+  import { positionAt, heatBuckets, chaptersOf, chapterAt, chapterFrom, sectionLanes, motionEnd, hms } from './lib/play.js';
   import Timeline from './Timeline.svelte';
   import Ahead from './Ahead.svelte';
-  import Bar from './Bar.svelte';
   import Glyph from './Glyph.svelte';
   import Title from './Title.svelte';
-  import Strip from './Strip.svelte';
-  import Controls from './Controls.svelte';
-  import Meta from './Meta.svelte';
   import Stash from './Stash.svelte';
   import Library from './Library.svelte';
   import Device from './Device.svelte';
-  import Edit from './Edit.svelte';
   import Settings from './Settings.svelte';
   import { devicePlayer } from './lib/device.js';
   import { onMount, onDestroy, tick, untrack } from 'svelte';
+  import { fade } from 'svelte/transition';
   import { mediaUrl, freeUrl, release, frameVideo } from './lib/file.js';
   import { shellFiles, filesAt, setTitle, windowFullscreen, keepOnTop, desktop, android, decoder, codecHint } from './lib/desktop.js';
   import { saveState, resumeAt, atEnd, isSeen, cardOf, loadState, scans } from './lib/library.js';
+  import { addWatched } from './lib/report.js';
   import { sceneSession } from './lib/stash.js';
 
   let prefs = $state.raw(loadPrefs()); // Settings'
@@ -57,20 +63,22 @@
   let stashOpen = $state(false);
   let alt = $state(false);           // the video plays its fallback (a Stash scene's MP4 transcode)
   let offset = $state(0);            // ms of the film before the transcode's first frame (Stash's ?start=)
-  let panel = $state(prefs.details); // Details, the side panel, is open
+  let panel = $state(untrack(() => prefs.details)); // Details, the side panel, is open
   let view = $state('library');      // 'library', 'player' or 'edit'; a file opened any way goes to the player
   let current = $state.raw(null);    // {paths, title} of what plays, when its files are known by path: it can be edited
   let editing = $state.raw(null);    // {paths, title, stash} in the editor: a pack or video by its paths, a Stash scene's tags alone
   let editor = $state(null);
   let devOpen = $state(false);       // the device panel is open
   let setOpen = $state('');          // Settings is open, at this part
+  let sheet = $state(false);         // the key sheet is open
+  let mini = $state(false);          // the video went small in a corner as the library was gone to
   let more = $state('');             // what is open over the player's controls: 'motion', 'options' or nothing
   let vclock = null;                 // the video's clock (lib/clock.js), which the device reads too
   let libState = $state.raw({});     // per item key {pick, pos, played}: the index keeps it (lib/library.js)
   let resume = 0;                    // ms to seek to once the video has its length, for an item opened from the library
   // the kept state, read before any file opens so the item opens on its pick
   const stateRead = loadState().then((s) => { libState = { ...s, ...libState }; }, () => {});
-  let input, appEl, screenEl;
+  let input, appEl, screenEl = $state(null);
 
   const sources = $derived(sourcesOf(session));
   const vid = $derived(session.video); // the same video object across a script being added, so the url and the element stay
@@ -110,18 +118,9 @@
   const url = $derived(!vid ? '' : alt && vid.fallback ? startAt(vid.fallback, offset) : vid.src ?? mediaUrl(vid.blob)); // a Stash scene streams from its src
   const buckets = $derived(heatBuckets(K, dur, 600));
   const ups = $derived(buckets[Math.min(599, Math.floor((t / dur) * 600))] ?? 0); // the speed at the playhead
-  const lanes = $derived(sectionLanes(docs.flatMap((d) => d.sections || [])));
+  const chapters = $derived(chaptersOf(docs.flatMap((d) => d.sections || [])).map((c) => (shift ? { ...c, t0: Math.max(0, c.t0 + shift), t1: c.t1 + shift } : c)));
+  const lanes = $derived(sectionLanes(chapters));
   const rows = $derived(scriptRows(sources, facts));
-  // every script's speeds over this film, for the list in Details: each as it opens, at its own defaults
-  const strips = $derived(panel ? sources.map((s) => {
-    try {
-      const m = s.kind === 'bean' && facts ? matchReport(s.bean, facts) : null, c = evaluateSource(m?.match ? mapSource(s, m, facts.durationMs) : s, []).channels;
-      return heatBuckets(c.stroke ?? Object.values(c)[0], dur, 300);
-    } catch { return []; }
-  }) : []);
-  const stats = $derived(panel ? scriptStats(K) : null);
-  let listW = $state(0);
-  const played01 = $derived(Math.round((t / dur) * 150) / 150);
 
   $effect(() => { const u = url; return () => freeUrl(u); });
   $effect(() => { // the playhead reads the one clock (lib/clock.js) on every animation frame
@@ -132,17 +131,20 @@
     draw(performance.now());
     return () => { cancelAnimationFrame(id); clock.stop(); if (vclock === clock) vclock = null; };
   });
-  // Device playback (lib/device.js) reads the same clock every 5 ms, and the picked script's stroke channel. Out of the
-  // player there is nothing to play, so it stops.
+  // Device playback (lib/device.js) reads the same clock every 5 ms, and the picked script's stroke channel. It plays what is
+  // seen to play: the player, or the video small in a corner. With neither there is nothing to play, so it stops.
+  const small = $derived(!!session.video && (mini || (view === 'player' && stashOpen))), seenNow = $derived(view === 'player' || mini);
   let dev = $state.raw(null), rate = $state(1);
   const D = devicePlayer({
     // src: the url, which a new video, pack or Stash transcode (a strip seek on one) changes, together with offset
-    transport: (now) => (video && vclock && view === 'player' ? { src: url, playing: !video.paused, rate: video.playbackRate, mediaMs: offset + vclock.now(now) } : null),
+    transport: (now) => (video && vclock && seenNow ? { src: url, playing: !video.paused, rate: video.playbackRate, mediaMs: offset + vclock.now(now), loop: loop?.b ? { t0: loop.a, t1: loop.b } : undefined } : null),
     channel: (name) => channels[name] ?? null,
     pause: () => { upNext = null; video?.pause(); },
     onChange: (s) => { dev = s; },
+    first: { soft: 2, over: 'short', gentle: true },
   });
   dev = D.state;
+  $effect(() => { const k = itemKey(session); untrack(() => D.video(k)); });   // a video can have a range and an intensity of its own
   // what the device will do with this script at this speed, and where that has it now (0..1): the scope and the meters show it
   const plan = $derived(dev && (devOpen || dev.enabled) ? D.plan(channels.stroke, rate) : null);
   const sent = $derived(plan ? lineAt(plan.pts, t) : null);
@@ -179,7 +181,7 @@
     const list = [...subs, ...files].map((f) => ({ name: f.name, blob: f })); // before any await: the file input empties its list
     const me = ++opening;
     if (at !== null || (session.preview && list.some((f) => videoType(f.name)))) { keepPos(); session = emptySession(); }
-    stashOpen = false;
+    stashOpen = mini = false;
     view = 'player';
     busy = 'Opening…';
     await stateRead;
@@ -220,7 +222,7 @@
     keepPos();
     if (!same) { clear(); goes = false; busy = 'Opening…'; }
     current = null;
-    stashOpen = false;
+    stashOpen = mini = false;
     view = 'player';
     const list = files.filter((f) => !same || f !== film).map((f) => ({ name: f.name, blob: f }));
     const next = await addFiles(same ? { ...emptySession(), video: vid } : emptySession(), list);
@@ -236,10 +238,15 @@
   }
   // a library card: by its paths, as a launch argument opens (nothing copied), or a Stash scene. at: where to start, ms, else where it stopped
   async function openItem(item, frame, play = true, at = resumeAt(libState[item.key], cardOf(item, libState[item.key]).length)) {
+    if (mini && item.key === itemKey(session)) { toFull(); if (at !== resumeAt(libState[item.key], dur)) seek(at); return; } // it is the one in the corner
     const me = ++opening;
     keepPos();
     grow(frame);
+    cover = frame?.querySelector('img')?.src ?? null;
+    if (!cover) thumbOf(item).then((u) => { if (u && me === opening && !shown) cover = u; });
+    shown = false;
     aim = item.key;
+    mini = false;
     view = 'player';
     busy = `Opening ${item.title}…`;
     try {
@@ -265,6 +272,23 @@
       view = 'library';
     }
   }
+  // ---- the picture held until the video has one: the card's, from the click to the first frame at the place it opens at, or the
+  // last frame while a transcode starts over ----
+  let cover = $state.raw(null), shown = $state(false); // an address or a canvas
+  $effect(() => { url; shown = false; });
+  function firstFrame() {
+    if (shown || !video || video.seeking || resume) return;
+    const v = video;
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (v === video) { shown = true; cover = null; } }));
+  }
+  // the frame on screen as a canvas to look at; one of another server's video cannot be read back, only shown
+  function frozen() {
+    if (!(video?.readyState >= 2)) return null;
+    const c = document.createElement('canvas'), k = Math.min(1, 1280 / video.videoWidth);
+    c.width = video.videoWidth * k; c.height = video.videoHeight * k;
+    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+    return c;
+  }
   // ---- what plays next: the library's list as it was when the item was opened ----
   let queue = $state.raw([]), aim = $state(''), upNext = $state.raw(null);
   const NEXT_MS = 5000, nextTile = $derived(ditherTile(0.9));
@@ -279,6 +303,8 @@
     openItem(item);
   }
   function ended() {
+    over0 = true;
+    if (sleep.pick === 'end') { goToSleep(); return; }
     if (loop?.b) { seek(loop.a); video.play().catch(() => {}); }
     else if (prefs.end === 'repeat') { seek(0); video.play().catch(() => {}); }
     else if (prefs.end === 'next') upNext = beside(1);
@@ -286,9 +312,23 @@
   $effect(() => { if (!upNext) return; const id = setTimeout(() => jump(1), NEXT_MS); return () => clearTimeout(id); });
   $effect(() => { if (view !== 'player' || running) upNext = null; }); // played on, sought back or left: it stays
 
+  // ---- the sleep timer: after so many minutes, or as this video ends, everything stops ----
+  let over0 = $state(false), sleep = $state.raw({ pick: null, left: 0 }), wakeAt = 0; // over0: the video played to its end and stands there
+  function setSleep(pick) { wakeAt = pick > 0 ? Date.now() + pick * 60000 : 0; sleep = { pick, left: wakeAt && wakeAt - Date.now() }; }
+  $effect(() => {
+    if (!(sleep.pick > 0)) return;
+    const id = setInterval(() => {
+      const left = wakeAt - Date.now();
+      if (left <= 0) goToSleep(); else { if (left <= 60000 && sleep.left > 60000) say('Pausing in 1 min'); sleep = { ...sleep, left }; }
+    }, 1000);
+    return () => clearInterval(id);
+  });
+  function goToSleep() { setSleep(null); D.stopAll(true, 'The sleep timer paused the video. Device playback is off.'); say('Sleep timer: paused'); }
+
   // the card's frame grows into the video's place as the player opens: a copy of it, moved on the compositor, then gone
+  const calm = () => !prefs.look.motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
   async function grow(frame) {
-    if (!frame || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!frame || calm()) return;
     const a = frame.getBoundingClientRect(), ghost = frame.cloneNode(true);
     await tick();
     const b = screenEl?.querySelector('.stage')?.getBoundingClientRect();
@@ -299,9 +339,18 @@
     ghost.animate([
       { transform: 'none', opacity: 1 },
       { transform: `translate(${x - a.left}px, ${y - a.top}px) scale(${k})`, opacity: 1, offset: 0.7 },
-      { transform: `translate(${x - a.left}px, ${y - a.top}px) scale(${k})`, opacity: 0 },
-    ], { duration: 420, easing: 'cubic-bezier(.2, .7, .2, 1)' }).finished.finally(() => ghost.remove());
+      { transform: `translate(${x - a.left}px, ${y - a.top}px) scale(${k})`, opacity: 0 }, // the same picture lies under it by now (cover)
+    ], { duration: 360, easing: 'cubic-bezier(.2, .7, .2, 1)' }).finished.finally(() => ghost.remove());
   }
+  // the time that plays, by item and by day (lib/report.js), for the library's Statistics: counted every 10 s and when it stops
+  $effect(() => {
+    const k = prefs.count && running && itemKey(session);
+    if (!k) return;
+    let from = performance.now();
+    const count = () => { const now = performance.now(); addWatched(k, Math.min(now - from, 15000)); from = now; };
+    const id = setInterval(count, 10000);
+    return () => { clearInterval(id); count(); };
+  });
   function remember(key, patch) {
     libState = { ...libState, [key]: { ...libState[key], ...patch } };
     saveState(libState);
@@ -314,13 +363,50 @@
     keptAt = t;
     remember(k, { pos: t, ...(atEnd(t, vid || duration ? dur : 0) && { seen: true }) });
   }
-  $effect(() => { if (view !== 'player') return; const id = setInterval(keepPos, 10000); return () => clearInterval(id); });
+  $effect(() => { if (!seenNow) return; const id = setInterval(keepPos, 10000); return () => clearInterval(id); });
+  // the way back: the last frame goes into the card it came from, when that is on screen
+  async function shrink(c, from, key) {
+    if (!c || !from.width || calm()) return;
+    await tick();
+    const to = document.querySelector(`.lib-pane [data-key="${CSS.escape(key)}"] .pic`)?.getBoundingClientRect();
+    if (!to?.width || to.bottom < 0 || to.top > innerHeight) return;
+    Object.assign(c.style, { position: 'fixed', left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px`, objectFit: 'contain', zIndex: 50, pointerEvents: 'none', transformOrigin: '0 0' });
+    document.body.append(c);
+    c.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})`, opacity: 1, offset: 0.8 }, { transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})`, opacity: 0 }],
+      { duration: 260, easing: 'cubic-bezier(.3, 0, .2, 1)' }).finished.finally(() => c.remove());
+  }
+  // ---- the video small in a corner, over the library or Stash: the same element, so it plays on ----
+  // was: where it was on screen; it goes from there to where it is now
+  async function glide(was) {
+    if (calm()) return;
+    await tick();
+    const now = screenEl.getBoundingClientRect();
+    if (now.width && was.width) screenEl.animate([{ transformOrigin: '0 0', transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${was.width / now.width}, ${was.height / now.height})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 180, easing: 'cubic-bezier(.2, .7, .2, 1)' });
+  }
+  function toMini() {
+    if (!session.video || failed || view !== 'player') return false;
+    const was = screenEl.getBoundingClientRect();
+    keepPos();
+    opening++;
+    more = ''; upNext = null; mini = true; view = 'library';
+    glide(was);
+  }
+  function toFull() {
+    const was = screenEl.getBoundingClientRect();
+    stashOpen = mini = false;
+    view = 'player';
+    wake();
+    glide(was);
+  }
+  const leave = () => (prefs.leave === 'mini' && toMini() !== false ? undefined : toLibrary());
   function toLibrary() {
+    const last = view === 'player' && !stashOpen && !failed ? frozen() : null, from = video?.getBoundingClientRect(), key = itemKey(session);
     keepPos();
     opening++; // an open still on its way is dropped
     busy = '';
     clear();
     view = 'library';
+    if (last) shrink(last, from, key);
   }
   const startAt = (u, ms) => (ms ? `${u}${u.includes('?') ? '&' : '?'}start=${ms / 1000}` : u);
   function seek(ms) {
@@ -330,6 +416,7 @@
     if (ms === offset) { video.currentTime = 0; return; } // the same transcode, from its first frame
     // the transcode has no byte ranges, so Stash starts a new one at ms; it plays on if it was playing
     if (!video.paused) video.addEventListener('loadeddata', () => video.play(), { once: true });
+    cover = frozen();
     offset = ms; t = ms;
   }
   // a press on the timeline seeks and a drag keeps seeking; a live transcode starts over at every seek, so it seeks on the release
@@ -369,24 +456,44 @@
     t = to; // a second press before the next frame goes on from there
     say(`Moment ${marks.indexOf(to) + 1} of ${marks.length}`);
   }
+  function toChapter(d) {
+    const to = chapterFrom(chapters, t, d);
+    if (!chapters.length) { say('No chapters'); return; }
+    if (to === null && d > 0) { say('No chapter after this one'); return; }
+    seek(to ?? 0);
+    t = to ?? 0;
+    say(chapterAt(chapters, t)?.name ?? 'Start');
+  }
   // ---- the tracks: the audio the engine lists, and the subtitle files opened or found beside the video ----
-  // ponytail: on a Stash transcode started by a seek the subtitles run from its first frame; shift them if anyone uses both
-  let audio = $state.raw([]), subName = $state('');
-  const sub = $derived(prefs.subs ? session.subs?.find((s) => s.name === subName) ?? session.subs?.[0] ?? null : null);
-  const subUrl = $derived(sub ? URL.createObjectURL(new Blob([toVtt(sub.text)], { type: 'text/vtt' })) : '');
-  $effect(() => { const u = subUrl; return () => { if (u) URL.revokeObjectURL(u); }; });
+  let audio = $state.raw([]), subName = $state(''), inside = $state.raw([]); // inside: the subtitles stored in the video, as files are
+  $effect(() => {
+    const v = vid;
+    inside = [];
+    if (v?.probe?.subs) mp4Subs(v.blob).then((l) => { if (v === vid) inside = l.map(({ lang, cues }, i) => ({ name: `in the video ${i + 1}`, label: language(lang) || `In the video${l.length > 1 ? ` ${i + 1}` : ''}`, text: cuesVtt(cues) })); }, () => {});
+  });
+  const subs = $derived([...(session.subs ?? []), ...inside]);
+  const sub = $derived(prefs.subs ? subs.find((s) => s.name === subName) ?? subs[0] ?? null : null);
   function pickSubs(name) { if (name) subName = name; setPref('subs', !!name); }
-  let textTrack = null;
-  // above what lies over the picture: the controls while they show, and the strokes ahead. A line is 5.3% of the height
-  const placeSubs = () => { const over = quiet && !footStays ? (lane && prefs.ahead === 'always' ? laneH + 16 : 0) : Math.max(footH - 3 * REM, 0); for (const c of textTrack?.cues ?? []) c.line = -1 - Math.ceil(over / ((screenEl?.querySelector('.stage').clientHeight || 900) * 0.053)); };
-  function subtitles(node) { textTrack = node.track; textTrack.mode = 'showing'; node.onload = placeSubs; return { destroy() { textTrack = null; } }; }
-  $effect(() => { quiet; footStays; footH; laneH; lane; prefs.ahead; placeSubs(); });
-  // ---- the picture: kept with the item, but for Fit or Fill, which is every video's ----
-  const PLAIN = { brightness: 1, contrast: 1, saturate: 1 };
-  let pic = $state.raw(PLAIN);
-  const filter = $derived(Object.keys(PLAIN).filter((k) => pic[k] !== 1).map((k) => `${k}(${pic[k]})`).join(' '));
-  function keepPic() { const k = itemKey(session); if (k) remember(k, { pic: filter ? pic : undefined }); }
-  $effect(() => { vid; untrack(() => { loop = null; audio = []; pic = { ...PLAIN, ...libState[itemKey(session)]?.pic }; }); });
+  const delay = $derived(libState[itemKey(session)]?.subs ?? 0); // ms this video's subtitles come later, kept with it
+  function retimeSubs(ms) { const k = itemKey(session); if (!k) return false; remember(k, { subs: Math.max(-60000, Math.min(60000, ms)) || undefined }); }
+  // ---- the picture: kept with the item, but for Fit or Fill, which is every video's (lib/picture.js) ----
+  let pic = $state.raw(PLAIN), picSoon;
+  const filter = $derived(filterOf(pic));
+  // a slider or the wheel changes it many times a second; it is kept once it rests
+  function setPic(patch) {
+    pic = { ...pic, ...patch };
+    const k = itemKey(session), p = pic;
+    clearTimeout(picSoon);
+    if (k) picSoon = setTimeout(() => remember(k, { pic: isPlain(p) ? undefined : p }), 250);
+  }
+  const geo = $derived({ w: stageW, h: stageH, ratio, pic, fit: prefs.fit, top: room.top }), laid = $derived(placePic(geo));
+  const zoomTo = (z, x, y) => { setPic(zoomAt(geo, z, x, y)); say(`Zoom ${Math.round(pic.zoom * 100)}%`); };
+  async function borders() {
+    const v = vid, crop = await findBorders(frameVideo(v.blob)).catch(() => null);
+    if (v !== vid) return;
+    if (crop) setPic({ crop }); else say(crop === null ? 'The video could not be read' : 'No black borders found');
+  }
+  $effect(() => { vid; untrack(() => { loop = null; audio = []; over0 = false; pic = cleanPic(libState[itemKey(session)]?.pic); }); });
 
   // The controls lie over the video. While it plays they go prefs.hide s after the last movement or key, unless the pointer is on
   // them, a list or the device panel is open, or the device needs a word. A finger's tap shows and hides them.
@@ -394,27 +501,73 @@
   const quiet = $derived(view === 'player' && running && idle && !over && !devOpen && !more && !menuAt && !dev.warn);
   // where the picture sits, and what may stay on screen because it covers none of it. Full screen hides everything. The 3rem
   // and 4rem are the shade over the controls and under the title (app.css), which may lie on the picture
-  const REM = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const room = $derived(pictureRoom({ w: stageW, h: stageH, ratio: prefs.fit === 'contain' ? ratio : 0, foot: footH - 3 * REM, head: headH - 4 * REM, lane: lane && prefs.ahead === 'always' }));
-  const barred = $derived(!!ratio && prefs.fit === 'contain' && Math.abs(stageW / stageH / ratio - 1) > 0.01); // black beside the picture
+  const REM = $derived(0.16 * prefs.look.scale);
+  const seenRatio = $derived(ratio && ratioOf(ratio, pic)); // of what shows, turned and cut
+  const room = $derived(pictureRoom({ w: stageW, h: stageH, ratio: prefs.fit === 'contain' ? seenRatio : 0, foot: footH - 3 * REM, head: headH - 4 * REM, lane: lane && prefs.ahead === 'always' }));
+  const barred = $derived(!!ratio && prefs.fit === 'contain' && Math.abs(stageW / stageH / seenRatio - 1) > 0.01); // black beside the picture
   const footStays = $derived(room.foot && !full), headStays = $derived(room.head && !full);
+  // subtitles lie on the picture, over what covers its lower part and under the title
+  const under = $derived(quiet && !footStays ? (lane && prefs.ahead === 'always' ? laneH + 0.9 * REM : 0) : Math.max(footH - 3 * REM, 0)), picH = $derived(seenRatio && prefs.fit === 'contain' ? Math.min(stageH, stageW / seenRatio) : stageH);
+  const subsAt = $derived({ bottom: Math.max(under + 8, stageH - room.top - picH + stageH * 0.025), top: Math.max(quiet && !headStays ? 0 : headH - 3 * REM, room.top) + stageH * 0.025 });
   function wake() {
     idle = false;
     clearTimeout(rest);
     if (prefs.hide) rest = setTimeout(() => { if (document.activeElement?.matches('select')) wake(); else idle = true; }, prefs.hide * 1000);
   }
+  // the side panel's width, css px, 0 for the first one
+  let deckW = $state(0);
+  $effect.pre(() => { deckW = prefs.deck; });
+  const widen = (px) => { deckW = Math.min(DECK[1], Math.max(DECK[0], Math.round(px))); };
+  // what opens over the controls: by the keyboard, the focus goes into it, and back to its button on Esc
+  function openMore(k, e) {
+    more = more === k ? '' : k;
+    if (more && e?.detail === 0) tick().then(() => screenEl.querySelector('.options :is([aria-selected=true], button)')?.focus());
+  }
+  function closeMore() {
+    const inside = document.activeElement?.closest('.options'), k = more;
+    more = '';
+    if (inside) screenEl.querySelector(`[data-testid=${k === 'motion' ? 'motion-open' : 'more'}]`)?.focus({ focusVisible: false });
+  }
+  let optTab = $state('play'); // the part of Options that was open last
+  const put = (n, c) => { n.replaceChildren(c); };
   // Options closed under the pointer say nothing of it leaving
   $effect(() => { if (!more) tick().then(() => { over = !!screenEl?.querySelector('.head0:hover, .foot:hover, .ahead:hover'); }); });
-  let wasQuiet = false;
+  let wasQuiet = false, tapped = { ms: 0, side: 0, idle: false }, hands = null;
+  // a finger's tap shows and hides the controls; two near a side seek that way, and each one after them again
   function tap(e) {
+    if (hands?.eaten()) return;
     if (more) { more = ''; return; }
-    if (e.pointerType === 'touch') { if (wasQuiet) wake(); else idle = true; } else toggle();
+    if (e.pointerType !== 'touch') { toggle(); return; }
+    const u = (e.clientX - screenEl.getBoundingClientRect().left) / stageW, side = u < 0.35 ? -1 : u > 0.65 ? 1 : 0, ms = performance.now();
+    if (side && side === tapped.side && ms - tapped.ms < 320) { idle = tapped.idle; tapped.ms = ms; act(side < 0 ? 'back' : 'fwd'); return; }
+    tapped = { ms, side, idle: wasQuiet };
+    if (wasQuiet) wake(); else idle = true;
   }
+  const dbl = (e) => { if (e.pointerType === 'touch') return; if (pic.zoom > 1) zoomTo(1); else fullscreen(); };
+  // drags on the picture (lib/gesture.js): a zoomed one is moved; a finger on the right half is the volume, on the left the speed
+  let way = 0;
+  const HANDS = {
+    zoomed: () => pic.zoom > 1,
+    pan: (dx, dy) => { const at = held(geo); setPic(held(geo, at.x + dx / stageW, at.y + dy / stageH)); },
+    pinch: (by, x, y) => zoomTo(pic.zoom * by, x, y),
+    slide(side, d, first) {
+      if (first) { way = 0; return; }
+      way += d;
+      const step = side > 0 ? stageH * 0.03 : 48, n = Math.trunc(way / step);
+      if (!n) return;
+      way -= n * step;
+      if (side > 0) { volume(n); say(SAY.louder()); } else { speed(Math.sign(n)); say(SAY.faster()); }
+    },
+    done() {},
+  };
+  function hand(node) { hands = gestures(node, HANDS); return hands; }
   let blip = $state.raw(null); // play or pause, over the picture for a moment
+  let waits = $state(false), slow; // the video has nothing to show yet: said when it lasts
+  const waiting = (on) => { clearTimeout(slow); if (on) slow = setTimeout(() => (waits = true), 500); else waits = false; };
   const toggle = () => { if (!video) return; blip = { name: video.paused ? 'play' : 'pause' }; video.paused ? video.play().catch(() => {}) : video.pause(); };
   const hold = { onpointerenter: (e) => { over = e.pointerType !== 'touch'; }, onpointerleave: () => { over = false; } };
   let vol = $state(1), muted = $state(false);
-  const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+  const RATES = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2], rates = $derived(RATES.includes(rate) ? RATES : [...RATES, rate].sort((a, b) => a - b)); // with one set some other way
 
   // What each command does (their keys are in lib/keys.js, and Settings changes them). A handler returns false when it did nothing, so the key keeps its default (Space and
   // the arrows still scroll a stacked page with no video). Shift+Escape and Pause stop the device from anywhere (ANYWHERE).
@@ -464,6 +617,7 @@
     { label: 'Copy this frame', key: label('shot'), run: copyFrame, off: !vid?.blob, id: 'shot' },
     ...(desktop && !android ? [{ label: 'Keep on top', key: label('top'), on: onTop, run: pin, id: 'top' }] : []),
     { label: 'Full screen', key: label('full'), on: full, run: fullscreen, id: 'full' },
+    { label: 'Mini player', key: label('mini'), run: toMini, id: 'mini' },
     null,
     { label: 'Details', key: label('details'), on: panel && !devOpen, run: details, id: 'details' },
     { label: 'Device', key: label('device'), on: devOpen, run: ACT.device, id: 'device' },
@@ -472,7 +626,8 @@
   // the wheel over the picture; a touchpad sends many small ones, so they add up
   let rolled = 0;
   function wheel(e) {
-    if (prefs.wheel === 'off' || e.ctrlKey) return;
+    if (e.ctrlKey) { e.preventDefault(); const b = e.currentTarget.parentElement.getBoundingClientRect(); zoomTo(pic.zoom * 1.12 ** ((e.deltaMode ? e.deltaY * 33 : e.deltaY) / -50), e.clientX - b.left, e.clientY - b.top); return; }
+    if (prefs.wheel === 'off') return;
     rolled += e.deltaMode ? e.deltaY * 33 : e.deltaY;
     if (Math.abs(rolled) < 60) return;
     const up = rolled < 0;
@@ -484,6 +639,15 @@
   // Device lies over Details: asked for while Device is open, Details takes its place
   const details = () => { panel = devOpen || !panel; devOpen = false; };
   const ACT = {
+    chapter: playing(() => toChapter(1)),
+    chapterBack: playing(() => toChapter(-1)),
+    subsEarlier: () => (video && view === 'player' && sub ? retimeSubs(delay - 100) : false),
+    subsLater: () => (video && view === 'player' && sub ? retimeSubs(delay + 100) : false),
+    zoomIn: playing(() => zoomTo(pic.zoom * 1.25)),
+    zoomOut: playing(() => zoomTo(pic.zoom / 1.25)),
+    zoomOff: playing(() => zoomTo(1)),
+    turn: playing(() => setPic({ turn: (pic.turn + 90) % 360 })),
+    mini: () => (mini ? toFull() : toMini()),
     play: playing(toggle),
     back: playing(() => seek(t - prefs.step * 1000)),
     fwd: playing(() => seek(t + prefs.step * 1000)),
@@ -500,7 +664,7 @@
     ahead: playing(() => setPref('ahead', prefs.ahead === 'always' ? 'controls' : 'always')),
     subs: playing(() => setPref('subs', !prefs.subs)),
     full: () => (view === 'player' ? fullscreen() : false),
-    esc: () => (upNext ? (upNext = null, true) : more ? (more = '', true) : document.fullscreenElement ? (document.exitFullscreen(), true) : view === 'player' ? (toLibrary(), true) : view === 'edit' ? (editor?.leave(), true) : false),
+    esc: () => (upNext ? (upNext = null, true) : more ? (closeMore(), true) : document.fullscreenElement ? (document.exitFullscreen(), true) : view === 'player' ? (leave(), true) : view === 'edit' ? (editor?.leave(), true) : false),
     script: () => nextScript(),
     peak: playing(() => nextPeak()),
     skip: playing(() => skipStill()),
@@ -508,7 +672,7 @@
     seen: () => (view === 'player' ? setSeen() : false),
     shot: () => { if (!video || view !== 'player') return false; copyFrame(); },
     top: () => { if (!desktop || android) return false; pin(); },
-    help: () => { setOpen = 'keys'; },
+    help: () => { sheet = true; },
     moment: () => (video && view === 'player' ? nextMark() : false),
     next: () => jump(1),
     prev: () => jump(-1),
@@ -526,6 +690,8 @@
     longer: () => reach(1),
     earlier: () => D.nudge(-1),
     later: () => D.nudge(1),
+    softer: () => (devNow ? D.harder(-1) : false),
+    harder: () => (devNow ? D.harder(1) : false),
   };
   // what a command did, said over the picture for a moment: those whose result is not on screen by itself
   const offsetNow = () => `Offset ${dev.offsetMs > 0 ? '+' : ''}${dev.offsetMs} ms`, reached = () => `Stroke ${dev.range[0]} to ${dev.range[1]}%`, loud = () => (video.muted ? 'Muted' : `Volume ${Math.round(video.volume * 100)}%`), rated = () => `${video.playbackRate}x`;
@@ -533,18 +699,19 @@
   let gone = 0;
   const went = (d) => () => { gone = said && Math.sign(gone) === Math.sign(d()) ? gone + d() : d(); return `${gone > 0 ? '+' : '−'}${Math.abs(gone)} s`; };
   const SAY = {
+    softer: () => `Intensity ${dev.intensity}%`, harder: () => `Intensity ${dev.intensity}%`,
     peak: () => 'Next fast part',
     fwd: went(() => prefs.step), back: went(() => -prefs.step), fwd1: went(() => 1), back1: went(() => -1),
     slower: rated, faster: rated, louder: loud, quieter: loud, mute: loud, shorter: reached, longer: reached, earlier: offsetNow, later: offsetNow,
     loop: () => (!loop ? 'Loop off' : loop.b === null ? `Loop from ${hms(loop.a)}` : `Loop ${hms(loop.a)} to ${hms(loop.b)}`),
     mark: () => (marks.includes(t) ? `Moment ${marks.indexOf(t) + 1} marked` : 'Mark removed'),
-    subs: () => (session.subs?.length ? `Subtitles ${prefs.subs ? 'on' : 'off'}` : 'No subtitles'),
+    subsEarlier: () => `Subtitles ${delay > 0 ? '+' : ''}${delay} ms`, subsLater: () => SAY.subsEarlier(),
+    turn: () => (pic.turn ? `Turned ${pic.turn}°` : 'Not turned'),
+    subs: () => (subs.length ? `Subtitles ${prefs.subs ? 'on' : 'off'}` : 'No subtitles'),
     seen: () => (seen ? 'Watched' : 'Not watched'),
     ahead: () => `Motion ahead: ${AHEAD[prefs.ahead].toLowerCase()}`,
     script: () => src.name,
   };
-  // what the bar can hold as a button: its key in prefs.bar, the command, the glyph, whether it is on
-  const QUICK = [['loop', 'loop', 'loop', () => !!loop], ['mark', 'mark', 'mark', () => marks.some((m) => Math.abs(m - t) < 1000)], ['subs', 'subs', 'subs', () => !!sub], ['shot', 'shot', 'shot', () => undefined], ['top', 'top', 'top', () => onTop]];
   let said = $state(''), hush;
   function say(text) { said = text; clearTimeout(hush); hush = setTimeout(() => (said = ''), 1100); }
   // stop all works in a field, over the Stash list or Settings and held down, as in Pawscript
@@ -554,16 +721,23 @@
   // Not while typing in a field. A list keeps the arrows, Space and letters (it jumps to the option they start), a slider
   // the arrows and Space, a checkbox Space, and a button Space when Tab gave it focus (a mouse press never does). On the
   // video the table wins over its own controls.
+  // What stops the device is heard before anything else on the page can take the key. Esc stops one that runs, whatever it closes
+  // besides; the way out to the library has stopped it by itself.
+  function onstop(e) {
+    if (e.key && ANYWHERE.has(keyName(e))) { e.preventDefault(); D.stopAll(); return; }
+    if (e.key === 'Escape' && (dev.enabled || dev.testing || dev.beat != null)) setTimeout(() => { if (dev.testing || dev.beat != null || (session.video && seenNow)) D.stopAll(); });
+  }
   function onkey(e) {
     if (!e.key) return; // an autofill keydown has no key
     const el = e.target, name = keyName(e);
-    if (ANYWHERE.has(name)) { e.preventDefault(); D.stopAll(); return; }
+    if (ANYWHERE.has(name)) return; // onstop did it
     // 0 to 9: that many tenths into the video
-    if (/^[0-9]$/.test(name) && !keymap.has(name) && view === 'player' && video && !stashOpen && !setOpen && !e.altKey && !el.closest?.('select, textarea, input:not([type=range], [type=checkbox])')) { e.preventDefault(); seek((dur * Number(name)) / 10); wake(); say(name === '0' ? 'Start' : `${name}0%`); return; }
+    if (/^[0-9]$/.test(name) && !keymap.has(name) && view === 'player' && video && !stashOpen && !setOpen && !sheet && !e.altKey && !el.closest?.('select, textarea, input:not([type=range], [type=checkbox])')) { e.preventDefault(); seek((dur * Number(name)) / 10); wake(); say(name === '0' ? 'Start' : `${name}0%`); return; }
     const id = name === 'Escape' ? 'esc' : name.startsWith('pad:') ? name.slice(4) : keymap.get(name);
     // the editor has no player or library under it: only Esc (leave, or dismiss its prompt) acts there
     if (view === 'edit' && name !== 'Escape') return;
-    if (stashOpen || setOpen || e.altKey || !id || el.closest?.('textarea, input:not([type=range], [type=checkbox])')) return;
+    if (sheet && id === 'help') { sheet = false; e.preventDefault(); return; }
+    if (stashOpen || setOpen || sheet || e.altKey || !id || el.closest?.('textarea, input:not([type=range], [type=checkbox])')) return;
     if (el.closest?.('select') && (name.length === 1 || /^(Shift\+)?Arrow/.test(name))) return;
     if (el.closest?.('input[type=range]') && /^(Shift\+)?Arrow| /.test(name)) return;
     if (el.closest?.('button, input[type=checkbox]') && name === ' ') return;
@@ -574,12 +748,14 @@
   // A gamepad presses the same keys (lib/pad.js). A plays and pauses, and in the library opens the card that has the focus;
   // the arrows there start at the first card. In the player a button is its command, whatever key Settings gave that.
   function press(name) {
-    if (setOpen && name === 'Escape') { setOpen = ''; return; }
+    if (name === 'Pause') { D.stopAll(); return; }
+    if (setOpen || sheet) { if (name === 'Escape') { setOpen = ''; sheet = false; } return; }
     const el = document.activeElement ?? document.body, lib = view === 'library' && !stashOpen;
     if (name === 'a' && view !== 'player') { if (el.matches('button, [data-testid=card], .go')) el.click(); return; }
     if (lib && name.startsWith('Arrow') && !el.closest('.scroll')) { document.querySelector('.scroll [data-testid=card]')?.focus(); return; }
-    const key = name === 'a' ? ' ' : name, id = view === 'player' && Object.keys(COMMANDS).find((c) => COMMANDS[c][1] === key);
-    (view === 'player' ? document.body : el).dispatchEvent(new KeyboardEvent('keydown', { key: id ? `pad:${id}` : key, bubbles: true, cancelable: true }));
+    const id = view === 'player' && !stashOpen ? commandOf(prefs.pad, name) : '';
+    if (!id && name !== 'Escape' && (view === 'player' || !name.startsWith('Arrow'))) return;
+    (view === 'player' ? document.body : el).dispatchEvent(new KeyboardEvent('keydown', { key: id ? `pad:${id}` : name, bubbles: true, cancelable: true }));
   }
   onMount(() => {
     const read = padReader();
@@ -596,11 +772,12 @@
     if (!m || typeof MediaMetadata === 'undefined') return;
     m.metadata = new MediaMetadata({ title: 'PawPlayer' });
     const acts = { play: () => video?.play().catch(() => {}), pause: () => video?.pause(), stop: () => D.stopAll(), previoustrack: () => jump(-1), nexttrack: () => jump(1), seekbackward: () => ACT.back(), seekforward: () => ACT.fwd() };
-    for (const [k, f] of Object.entries(acts)) try { m.setActionHandler(k, () => { if (view === 'player') f(); }); } catch { /* not known here */ }
+    for (const [k, f] of Object.entries(acts)) try { m.setActionHandler(k, () => { if (seenNow) f(); }); } catch { /* not known here */ }
   });
   // F fills the screen with the whole page, so the device panel comes along; the desktop window goes full screen with it,
   // since a WebView only fills its own bounds
-  const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : appEl?.requestFullscreen().catch(() => {}));
+  let leaving = false; // out of full screen by a key or a button of ours; the browser takes Esc there for itself, so without it that was Esc
+  const fullscreen = () => (document.fullscreenElement ? (leaving = true, document.exitFullscreen()) : appEl?.requestFullscreen().catch(() => {}));
   // the sound as it was last set, muted the first time
   const AUDIO = 'pawplayer.audio';
   function sound(v) {
@@ -623,12 +800,11 @@
   function nextScript() {
     if (sources.length > 1) pickSource(sources[(sources.indexOf(src) + 1) % sources.length].name);
   }
-  const matchWord = { exact: 'exact match', coarse: 'coarse match', perceptual: 'matched by shots', null: 'no match' };
-  const fromStash = (s) => { keepPos(); opening++; session = s; picked = recall(s); opts = []; chosen = ''; t = 0; duration = 0; alt = false; offset = 0; running = false; goes = true; stashOpen = false; view = 'player'; played(null); };
-  const clear = () => { session = emptySession(); picked = ''; opts = []; chosen = ''; t = 0; duration = 0; alt = false; offset = 0; running = false; };
+  const fromStash = (s) => { keepPos(); opening++; session = s; picked = recall(s); opts = []; chosen = ''; t = 0; duration = 0; alt = false; offset = 0; running = false; goes = true; stashOpen = mini = false; view = 'player'; played(null); };
+  const clear = () => { mini = false; cover = null; session = emptySession(); picked = ''; opts = []; chosen = ''; t = 0; duration = 0; alt = false; offset = 0; running = false; };
   let swapped = ''; // the note that a fallback plays
   let failed = $state(''); // the video cannot be played, and why
-  $effect(() => { url; failed = ''; });
+  $effect(() => { url; failed = ''; waiting(false); });
   function videoError() { // the browser cannot decode the file: try the fallback once, else say so
     if (vid?.fallback && !alt) {
       alt = true;
@@ -639,6 +815,8 @@
     const why = vid?.fallback ? `${decoder} cannot play ${vid.name}, neither the file nor Stash's MP4 transcode.` : `${decoder} cannot play ${vid?.name}.`;
     session = { ...session, notes: session.notes.filter((n) => n !== swapped) };
     failed = why + codecHint;
+    cover = null;
+    if (mini) toFull(); // it is said there
   }
 
   // the desktop app: the files it was started with ("Open with", a double-click), and the window title
@@ -665,7 +843,7 @@
   const title = $derived([session.pack?.manifest.title ?? session.video?.name ?? session.pack?.name, 'PawPlayer'].filter(Boolean).join(' – '));
   $effect(() => { document.title = title; setTitle(title); });
   // the player's heading: the pack's title, else the video's name; under it who made the script, or that it is a preview
-  const heading = $derived(session.pack?.manifest.title ?? (session.video ? (videoType(session.video.name) ? session.video.name.replace(/\.[^.]+$/, '') : session.video.name) : src?.name ?? ''));
+  const heading = $derived(session.pack?.manifest.title ?? (session.video ? (videoType(session.video.name) ? session.video.name.replace(/\.[^.]+$/, '') : session.video.name) : row?.label ?? src?.name ?? ''));
   const row = $derived(rows.find((r) => r.name === src?.name));
   const byline = $derived(session.preview ? 'Preview from Pawscript' : row?.author ?? '');
 
@@ -673,11 +851,12 @@
   const status = $derived(busy || (view === 'library' ? 'Library' : view === 'edit' ? 'Editing' : session.preview ? ['Preview from Pawscript', session.video?.name].filter(Boolean).join(' · ') : session.video || sources.length ? [session.pack?.manifest.title ?? session.pack?.name, session.video?.name, src && `playing ${src.name}`].filter(Boolean).join(' · ') : 'Nothing open.'));
 </script>
 
-<svelte:document onfullscreenchange={() => { full = !!document.fullscreenElement; windowFullscreen(full); }} />
+<svelte:document onfullscreenchange={() => { full = !!document.fullscreenElement; windowFullscreen(full); if (!full && !leaving) onstop({ key: 'Escape' }); leaving = false; }} />
 <svelte:window
   oncontextmenu={(e) => !e.target.closest?.('input, textarea, [contenteditable]') && e.preventDefault()}
   onpagehide={() => { keepPos(); D.stopAll(false, ''); }}
   onkeydown={onkey}
+  onkeydowncapture={onstop}
   onblur={() => D.blurred()}
   onpointerover={(e) => { const b = e.target.closest?.('button'); if (b && !b.contains(e.relatedTarget)) { const r = b.getBoundingClientRect(); b.dataset.from = e.clientX > r.left + r.width / 2 ? 'right' : 'left'; } }}
   onmousedown={(e) => e.target.closest?.('button') && e.preventDefault()}
@@ -685,7 +864,7 @@
   ondragleave={(e) => { if (!e.relatedTarget) dragging = false; }}
   ondrop={(e) => { e.preventDefault(); dragging = false; if (view !== 'edit' && e.dataTransfer?.files.length) open(e.dataTransfer.files); }} />
 
-<div class="app" class:dragging bind:this={appEl}>
+<div class="app" class:dragging bind:this={appEl} style:--deck={deckW ? `min(${deckW}px, 60%)` : null}>
   {#snippet notes()}
     <span class="status" data-testid="status"><span class:unseen={view !== 'edit' && !stashOpen && !busy}>{status}</span> <span class="unseen">{failed}</span> {#if measuring}<span class="note">Measuring the video's shots to find where the bean lands in it…</span>{:else if match && !match.match}<span class="note">The video does not match this bean.</span>{/if}{#each session.notes as n}<span class={view === 'library' ? 'unseen' : 'note'}>{` ${n}`}</span>{/each}</span>
   {/snippet}
@@ -700,38 +879,51 @@
   {/snippet}
   <!-- Android's picker turns accept into MIME types; .paw, .bean and .funscript have none, so it would offer only videos -->
   <input bind:this={input} type="file" multiple hidden accept={android ? null : '.paw,.pawpack,.bean,.funscript,.mp4,.m4v,.mov,.webm,.mkv,.srt,.vtt'} onchange={(e) => { open(e.currentTarget.files); e.currentTarget.value = ''; }} data-testid="file-input" />
-  {#if view === 'edit' || stashOpen}
-    <header class="top">
-      <h1 class="mark">PawPlayer</h1>
-      {@render tools()}
-      <button title="List the scenes of a Stash server and play one with its beans" onclick={() => (stashOpen = !stashOpen)} data-testid="stash-open">{stashOpen ? 'Close Stash' : 'Open from Stash'}</button>
-      {@render notes()}
-    </header>
-  {/if}
+  <!-- the editor and Stash have a header of their own, with these at its right -->
+  {#snippet aside()}
+    {@render deviceButton()}
+    <button title="Playback, cards, dither and keys" onclick={() => (setOpen = 'look')}>Settings</button>
+  {/snippet}
 
   <!-- what went wrong, over whatever is on screen, until it is dealt with -->
   <div class="alerts" role="alert">
     {#if dev.warn && !devOpen}<div class="alert"><span data-testid="device-alert">{dev.note}</span><button onclick={() => (devOpen = true)}>Open Device</button></div>{/if}
     {#if view === 'library' && !stashOpen && session.notes.length}<div class="alert" data-testid="alert"><span>{session.notes.join(' ')}</span><button onclick={() => (session = emptySession())}>Dismiss</button></div>{/if}
   </div>
-  {#if setOpen}<Settings {prefs} set={setPref} part={setOpen === 'look' ? '' : setOpen} onclose={() => (setOpen = '')} />{/if}
-  {#if devOpen}<div class="device-pane"><Device {dev} {D} {plan} {t} {sent} keys={offsetKeys} scripted={names} playing={running} onclose={() => (devOpen = false)} /></div>{/if}
-  <div class="stash-pane" style:display={stashOpen ? null : 'none'}><Stash open={stashOpen} onopen={fromStash} onclose={() => (stashOpen = false)} /></div>
+  {#if sheet}<Sheet {prefs} onclose={() => (sheet = false)} onchange={() => { sheet = false; setOpen = 'keys'; }} />{/if}
+  {#if setOpen}<Settings {prefs} set={setPref} onall={(p) => { prefs = p; savePrefs(p); }} part={setOpen === 'look' ? '' : setOpen} onclose={() => (setOpen = '')} />{/if}
+  {#if devOpen}<div class="device-pane"><Device {dev} {D} {plan} {t} {sent} keys={offsetKeys} {hint} scripted={names} playing={running} onclose={() => (devOpen = false)} /></div>{/if}
+  {#if devOpen || (panel && view === 'player' && !small)}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_no_noninteractive_tabindex -->
+    <div class="widen" role="separator" aria-orientation="vertical" aria-label="Width of the side panel" aria-valuenow={Math.round(deckW)} tabindex="0" title="Drag to resize, double-click for the first width" data-testid="grip"
+      onpointerdown={(e) => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }} onpointermove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && widen(appEl.getBoundingClientRect().right - e.clientX)} onpointerup={() => setPref('deck', deckW)}
+      ondblclick={() => { deckW = 0; setPref('deck', 0); }} onkeydown={(e) => { const d = { ArrowLeft: 16, ArrowRight: -16 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); widen(e.currentTarget.getBoundingClientRect().right * -1 + appEl.getBoundingClientRect().right + d); setPref('deck', deckW); } }}></div>
+  {/if}
+  <div class="stash-pane edit-pane" style:display={stashOpen ? null : 'none'}><Stash open={stashOpen} onopen={fromStash} onclose={() => (stashOpen = false)} tools={aside} /></div>
   <div class="lib-pane" style:display={stashOpen || view !== 'library' ? 'none' : null}><Library active={view === 'library' && !stashOpen} {libState} details={prefs.card} {hint} onopen={(item, frame, list, at) => { queue = list; openItem(item, frame, true, at); }} onloaded={loaded} onedit={edit} onstate={(next) => { libState = { ...libState, ...next }; saveState(libState); }} onstash={() => (stashOpen = true)} {tools} {notes} /></div>
-  {#if view === 'edit' && editing}<div class="edit-pane" style:display={stashOpen ? 'none' : null}><Edit bind:this={editor} target={editing} onclose={() => { editing = null; view = 'library'; }} /></div>{/if}
-  <main class="screen" class:panel={panel || devOpen} class:quiet bind:this={screenEl} style:display={stashOpen || view !== 'player' ? 'none' : null}>
+  {#if view === 'edit' && editing}<div class="edit-pane" style:display={stashOpen ? 'none' : null}>{#await import('./Edit.svelte') then { default: Edit }}<Edit bind:this={editor} target={editing} onclose={() => { editing = null; view = 'library'; }} tools={aside} {keymap} />{/await}</div>{/if}
+  <main class="screen {small ? prefs.mini.at : ''}" class:mini={small} class:panel={!small && (panel || devOpen)} class:quiet bind:this={screenEl} style:display={small || (view === 'player' && !stashOpen) ? null : 'none'} style:--mini="{prefs.mini.w}px" style:--ratio={seenRatio || 16 / 9}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <section class="stage" class:laned={lane} class:footed={footStays} bind:clientWidth={stageW} bind:clientHeight={stageH} style:--foot="{footH}px" style:--tall="{prefs.tall}px" oncontextmenu={(e) => { if (session.video && !e.target.closest('input, .options, .box')) { e.preventDefault(); menuAt = { x: e.clientX, y: e.clientY }; } }} onpointermove={(e) => e.pointerType !== 'touch' && wake()} onpointerdown={() => (wasQuiet = quiet)}>
+    <section class="stage" class:slim={stageW <= 43.75 * REM} class:laned={lane} class:footed={footStays} bind:clientWidth={stageW} bind:clientHeight={stageH} style:--foot="{footH}px" style:--tall="{prefs.tall}px" oncontextmenu={(e) => { if (session.video && !e.target.closest('input, .options, .box')) { e.preventDefault(); menuAt = { x: e.clientX, y: e.clientY }; } }} onpointermove={(e) => e.pointerType !== 'touch' && wake()} onpointerdown={() => (wasQuiet = quiet)}>
       {#if prefs.glow && barred && !full && video}<Glow film={video} playing={running} />{/if}
       {#if session.video}
         <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-        <video bind:this={video} use:sound class="film" style:object-fit={prefs.fit} style:object-position={ratio && prefs.fit === 'contain' ? `50% ${room.top}px` : null} onresize={(e) => (ratio = e.currentTarget.videoWidth / e.currentTarget.videoHeight || 0)} style:filter={filter || null} src={url} preload="auto" onwheel={wheel} onclick={tap} ondblclick={(e) => e.pointerType !== 'touch' && fullscreen()}
-          onplay={() => { running = true; wake(); }} onpause={() => { running = false; keepPos(); }} onvolumechange={keepSound} onratechange={(e) => (rate = e.currentTarget.playbackRate)} onended={ended} onerror={videoError}
+        <video bind:this={video} use:sound use:hand class="film" class:held={pic.zoom > 1} style:object-fit={laid ? 'contain' : prefs.fit} style:object-position={ratio && !laid && prefs.fit === 'contain' ? `50% ${room.top}px` : null} style:transform={laid?.transform} style:clip-path={laid?.clip} style:filter={filter || null}
+          src={url} preload="auto" onwheel={wheel} onclick={tap} ondblclick={dbl} onresize={(e) => (ratio = e.currentTarget.videoWidth / e.currentTarget.videoHeight || 0)}
+          onplay={() => { running = true; over0 = false; wake(); }} onpause={() => { running = false; waiting(false); keepPos(); }} onvolumechange={keepSound} onratechange={(e) => (rate = e.currentTarget.playbackRate)} onended={ended} onerror={videoError}
+          onloadeddata={firstFrame} onseeking={() => (over0 = false)} onseeked={() => { waiting(false); firstFrame(); }} onwaiting={() => waiting(true)} onplaying={() => waiting(false)}
           ontimeupdate={() => { if (document.hidden && vclock) { t = offset + Math.round(vclock.now(performance.now())); round(); } }}
-          onloadedmetadata={(e) => { duration = Math.round(e.currentTarget.duration * 1000); audio = audioList(e.currentTarget); if (resume) { seek(resume); resume = 0; } if (goes) { goes = false; e.currentTarget.play().catch(() => {}); } }}>{#if subUrl}{#key subUrl}<track kind="subtitles" src={subUrl} label={subsLabel(sub.name)} use:subtitles />{/key}{/if}</video>
+          onloadedmetadata={(e) => { duration = Math.round(e.currentTarget.duration * 1000); audio = audioList(e.currentTarget); if (resume) { seek(resume); resume = 0; } if (goes) { goes = false; e.currentTarget.play().catch(() => {}); } }}></video>
+        {#if sub && video}{#key sub}<Subs film={video} vtt={toVtt(sub.text)} delay={delay - offset} look={prefs.cue} bottom={small ? 8 : subsAt.bottom} top={small ? 8 : subsAt.top} />{/key}{/if}
       {:else}
-        <div class="drop" class:busy>{busy || (sources.length ? 'No video yet. Add the video this script belongs to.' : android ? 'Open a .paw, or a .bean or .funscript together with its video, or open a scene from Stash.' : 'Drop a .paw, a .bean, a .funscript or a video here, or open a scene from Stash.')}</div>
+        <div class="drop" class:busy class:covered={!!cover}>{busy || (sources.length ? 'No video yet. Add the video this script belongs to.' : android ? 'Open a .paw, or a .bean or .funscript together with its video, or open a scene from Stash.' : 'Drop a .paw, a .bean, a .funscript or a video here, or open a scene from Stash.')}</div>
       {/if}
+
+      {#if cover && !shown}
+        <div class="cover" aria-hidden="true" out:fade={{ duration: calm() ? 0 : 120 }} data-testid="cover">{#if typeof cover === 'string'}<img src={cover} alt="" style:object-fit={laid ? 'contain' : prefs.fit} style:object-position={!laid && prefs.fit === 'contain' ? `50% ${room.top}px` : null} style:transform={laid?.transform} style:clip-path={laid?.clip} style:filter={filter || null}
+          onload={(e) => { if (!duration) ratio = e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || ratio; }} />{:else}<span use:put={cover} style:transform={laid?.transform} style:clip-path={laid?.clip} style:filter={filter || null}></span>{/if}</div>
+      {/if}
+      {#if waits && !failed}<p class="loading0" role="status" data-testid="wait">Loading</p>{/if}
 
       {#if failed}
         <div class="box" data-testid="failed">
@@ -750,13 +942,14 @@
       {/if}
 
       <div class="over head0" class:clear={headStays} bind:clientHeight={headH} {...hold}>
-        <button class="icon" title="Back to the library (Esc)" aria-label="Back to the library" onclick={toLibrary} data-testid="to-library"><Glyph name="back" /></button>
+        <button class="icon" title="Back to the library (Esc)" aria-label="Back to the library" onclick={leave} data-testid="to-library"><Glyph name="back" /></button>
         <div class="title">
-          {#if heading}<h1><Title text={heading} share={t / dur} speeds={buckets} /></h1>{/if}
+          {#if heading}<h1><Title text={heading} sizes={[40, 28, 21]} share={t / dur} speeds={buckets} /></h1>{/if}
           {#if byline}<p>{byline}</p>{/if}
           {@render notes()}
         </div>
         {#if !sources.length && !session.video && !busy}<button title="Open a .paw, .bean, .funscript or video file{hint('open')}" onclick={() => input.click()}>Open file</button>{/if}
+        {#if session.video}<button class="icon" title="Mini player over the library{hint('mini')}" aria-label="Mini player" onclick={toMini} data-testid="to-mini"><Glyph name="mini" /></button>{/if}
         {@render deviceButton()}
         {#if session.video || sources.length}<button title="Scripts, controls, motion and metadata{hint('details')}" aria-pressed={panel && !devOpen} onclick={details} data-testid="panel">Details</button>{/if}
       </div>
@@ -764,43 +957,9 @@
       {#if lane}<div class="ahead" class:stay={prefs.ahead === 'always'} bind:clientHeight={laneH} {...hold}><Ahead pts={coming.pts} want={coming.want} {t} {pos} span={prefs.span} cells={prefs.cells} film={video} hint={hint('ahead')} onscrub={scrub} onspan={(s) => setPref('span', s)} /></div>{/if}
 
       {#if more === 'motion' && sources.length}
-        <div class="over options" role="group" aria-label="Motion" {...hold} data-testid="motion">
-          <div class="curve"><span id="interp">Between points</span>
-            <span class="seg" role="group" aria-labelledby="interp">{#each Object.entries(INTERP) as [k, [name, what]]}<button aria-pressed={dev.interp === k} title={what} disabled={own} onclick={() => D.set('interp', k)} data-testid="interp-{k}">{name}</button>{/each}</span>
-            <p data-testid="interp-says">{own ? 'This device plans its own motion between points.' : `${INTERP[dev.interp][1]}.`}</p></div>
-          <label class="opt" title="When the strokes ahead show over the timeline{hint('ahead')}"><span>Motion ahead</span><select value={prefs.ahead} onchange={(e) => setPref('ahead', e.currentTarget.value)} data-testid="ahead-when">
-            {#each Object.entries(AHEAD) as [k, name]}<option value={k}>{name}</option>{/each}</select></label>
-          <label class="opt" title="How much time the lane shows. The wheel over it does the same"><span>Lane length</span><select value={prefs.span} disabled={prefs.ahead === 'off'} onchange={(e) => setPref('span', Number(e.currentTarget.value))} data-testid="ahead-span">
-            {#each SPANS as s}<option value={s}>{s} s</option>{/each}</select></label>
-          <div class="opt"><span id="tall">Lane height</span><span class="seg" role="group" aria-labelledby="tall">{#each Object.entries(TALL) as [k, name]}<button aria-pressed={prefs.tall === Number(k)} onclick={() => setPref('tall', Number(k))} data-testid="tall-{k}">{name}</button>{/each}</span></div>
-          <label class="opt" title="Cells under the line, denser near it"><span>Cells under the line</span><input type="checkbox" checked={prefs.cells} onchange={(e) => setPref('cells', e.currentTarget.checked)} data-testid="lane-cells" /></label>
-          <label class="opt" title="The stroke as a tube over the picture. Drag it, wheel to resize"><span>Position tube</span><input type="checkbox" checked={prefs.sim} onchange={(e) => setPref('sim', e.currentTarget.checked)} data-testid="sim-on" /></label>
-          {#if itemKey(session)}<div class="opt" title="Moves the script in this video only, and is kept with it. The device's own offset is in Device"><span>Script timing</span><span class="two"><button class="icon" title="10 ms earlier" aria-label="10 ms earlier" onclick={() => retime(shift - 10)} data-testid="shift-less">−</button><button class="bare num at0" title="Back to 0" onclick={() => retime(0)} data-testid="shift">{shift > 0 ? '+' : ''}{shift} ms</button><button class="icon" title="10 ms later" aria-label="10 ms later" onclick={() => retime(shift + 10)} data-testid="shift-more">+</button></span></div>{/if}
-        </div>
+        <div class="over options" role="group" aria-label="Motion" {...hold} data-testid="motion"><Motion {dev} {D} {own} {prefs} set={setPref} {hint} shift={itemKey(session) ? shift : null} onshift={retime} /></div>
       {:else if more === 'options' && session.video}
-        <div class="over options" role="group" aria-label="Options" {...hold} data-testid="options">
-          <label class="opt"><span>Speed</span><select value={rate} title="Playback speed{hint('slower')}{hint('faster')}" onchange={(e) => { video.playbackRate = Number(e.currentTarget.value); }} data-testid="rate">
-            {#each RATES.includes(rate) ? RATES : [...RATES, rate].sort((a, b) => a - b) as r}<option value={r}>{r}x</option>{/each}</select></label>
-          <label class="opt" title="What happens when the video ends. Next follows the library's list"><span>At the end</span><select value={prefs.end} onchange={(e) => setPref('end', e.currentTarget.value)} data-testid="end">
-            {#each Object.entries(ENDS) as [k, name]}<option value={k}>{name}</option>{/each}</select></label>
-          <div class="opt"><span>A-B loop</span><button title="Repeat a part of the video{hint('loop')}" onclick={setLoop} data-testid="set-loop">{!loop ? 'Set A' : loop.b === null ? `${hms(loop.a)} to: set B` : `${hms(loop.a)} to ${hms(loop.b)}: clear`}</button></div>
-          <label class="opt" title="Set by itself when the video is played to its end{hint('seen')}"><span>Watched</span><input type="checkbox" checked={seen} onchange={setSeen} data-testid="seen" /></label>
-          <div class="opt"><span>Moments</span><span class="two">{#if marks.length}<button title="Go to the next marked moment{hint('moment')}" onclick={nextMark} data-testid="next-mark">Next of {marks.length}</button>{/if}<button title="Mark this moment, or remove the mark that is here{hint('mark')}" onclick={mark} data-testid="mark">{marks.some((m) => Math.abs(m - t) < 1000) ? 'Remove' : 'Mark'}</button></span></div>
-          {#if audio.length > 1}
-            <label class="opt"><span>Audio</span><select value={audio.findIndex((a) => a.on)} onchange={(e) => { pickAudio(video, Number(e.currentTarget.value)); audio = audioList(video); }} data-testid="audio">
-              {#each audio as a}<option value={a.i}>{a.label}</option>{/each}</select></label>
-          {/if}
-          <div class="opt"><label for="subs">Subtitles</label>
-            {#if session.subs?.length}
-              <select id="subs" title="Subtitle files beside the video, or opened{hint('subs')}" value={sub?.name ?? ''} onchange={(e) => pickSubs(e.currentTarget.value)} data-testid="subs"><option value="">Off</option>{#each session.subs as s (s.name)}<option value={s.name}>{subsLabel(s.name)}</option>{/each}</select>
-            {:else}<button title="Open a .srt or .vtt file" onclick={() => input.click()}>Open file</button>{/if}
-          </div>
-          <div class="opt"><span>Picture</span><span class="seg">{#each Object.entries(FITS) as [k, name]}<button aria-pressed={prefs.fit === k} title={k === 'cover' ? 'Fill the window and cut off what does not fit' : 'Show the whole picture'} onclick={() => setPref('fit', k)} data-testid="fit-{k}">{name}</button>{/each}</span></div>
-          {#each [['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturate', 'Saturation']] as [k, name] (k)}
-            <div class="opt"><span>{name} <span class="num">{Math.round(pic[k] * 100)}%</span></span><Bar w={128} min={0.5} max={1.5} step={0.05} reset={1} bind:value={() => pic[k], (v) => (pic = { ...pic, [k]: v })} onchange={keepPic} aria-label={name} title="{name} of this video" data-testid="pic-{k}" /></div>
-          {/each}
-          {#if filter}<button onclick={() => { pic = PLAIN; keepPic(); }} data-testid="pic-reset">Reset picture</button>{/if}
-        </div>
+        <div class="over options" role="group" aria-label="Options" {...hold} data-testid="options"><Options bind:tab={optTab} {video} {rate} {rates} {prefs} set={setPref} {hint} {act} {loop} {marks} {t} {seen} {sleep} onsleep={setSleep} bind:audio {sub} {subs} onsubs={pickSubs} delay={itemKey(session) ? delay : null} ondelay={retimeSubs} {pic} onpic={setPic} onborders={vid?.blob ? borders : null} onzoom={(z) => zoomTo(z)} onopen={() => input.click()} /></div>
       {/if}
 
       {#if prefs.sim && K.length}<Sim at={dev.enabled && sent !== null ? sent : (pos ?? 0) / 1000} place={prefs.simAt} onplace={(p) => setPref('simAt', p)} />{/if}
@@ -811,82 +970,17 @@
 
       {#if session.video || sources.length}
         <div class="over foot" class:clear={footStays} bind:clientHeight={footH} {...hold}>
-          <Timeline {marks} {loop} {buckets} {lanes} {t} {dur} film={alt || !duration ? '' : url} onscrub={scrub} />
-          <div class="row">
-            {#if place >= 0 && queue.length > 1}<button class="icon" title="Previous in the library's list{hint('prev')}" aria-label="Previous" disabled={!beside(-1)} onclick={() => jump(-1)} data-testid="prev"><Glyph name="prev" /></button>{/if}
-            <button class="play go" title={(running ? 'Pause' : 'Play') + hint('play')} aria-label={running ? 'Pause' : 'Play'} disabled={!session.video} onclick={toggle} data-testid="play"><Glyph name={running ? 'pause' : 'play'} size={27} /></button>
-            {#if place >= 0 && queue.length > 1}<button class="icon" title="Next in the library's list{hint('next')}" aria-label="Next" disabled={!beside(1)} onclick={() => jump(1)} data-testid="next"><Glyph name="next" /></button>{/if}
-            {#if prefs.bar.includes('seek') && session.video}<button class="icon x" title="Back {prefs.step} s{hint('back')}" aria-label="Seek back" onclick={() => act('back')} data-testid="bar-back"><Glyph name="seekb" /></button><button class="icon x" title="Forward {prefs.step} s{hint('fwd')}" aria-label="Seek forward" onclick={() => act('fwd')} data-testid="bar-fwd"><Glyph name="seekf" /></button>{/if}
-            <button class="bare time" title={prefs.left ? 'Show the length' : 'Show what is left'} onclick={() => setPref('left', !prefs.left)} data-testid="time"><b>{hms(t)}</b> / {prefs.left ? `−${hms(Math.max(0, dur - t))}` : hms(dur)}</button>
-            {#if session.video}
-              <button class="icon" title={(muted ? 'Unmute' : 'Mute') + hint('mute')} aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onclick={() => (video.muted = !video.muted)} data-testid="mute"><Glyph name={muted || !vol ? 'mute' : 'sound'} /></button>
-              {#if prefs.bar.includes('volume')}<Bar reset={1} bind:value={() => (muted ? 0 : vol), (v) => { video.volume = v; video.muted = !v; }} aria-label="Volume" title="Volume ({['louder', 'quieter'].map(label).filter(Boolean).join(' and ') || 'no keys'})" data-testid="volume" />{/if}
-              {#each QUICK as [k, id, name, on] (k)}{#if prefs.bar.includes(k) && (k !== 'subs' || session.subs?.length) && (k !== 'shot' || vid?.blob) && (k !== 'top' || (desktop && !android))}<button class="icon x" title="{COMMANDS[id][0]}{hint(id)}" aria-label={COMMANDS[id][0]} aria-pressed={on()} onclick={() => act(id)} data-testid="bar-{k}"><Glyph {name} /></button>{/if}{/each}
-            {/if}
-            <span class="gap"></span>
-            {#if prefs.bar.includes('speed') && session.video}<select class="x" aria-label="Speed" title="Playback speed{hint('slower')}{hint('faster')}" value={rate} onchange={(e) => { video.playbackRate = Number(e.currentTarget.value); e.currentTarget.blur(); }} data-testid="bar-speed">{#each RATES.includes(rate) ? RATES : [...RATES, rate].sort((a, b) => a - b) as r}<option value={r}>{r}x</option>{/each}</select>{/if}
-            {#if sources.length > 1 && prefs.bar.includes('script')}
-              <label title="The script that plays{hint('script')}"><span class="word">Script</span> <select aria-label="Script" value={src.name} onchange={(e) => { pickSource(e.currentTarget.value); e.currentTarget.blur(); }} data-testid="script">
-                {#each rows as r (r.name)}<option value={r.name}>{r.label}</option>{/each}
-              </select> <span class="n">{sources.indexOf(src) + 1}/{sources.length}</span></label>
-            {/if}
-            <span class="ends">
-            {#if sources.length && (prefs.bar.includes('motion') || more === 'motion')}<button aria-expanded={more === 'motion'} title="The curve between points, and the strokes ahead" onclick={() => (more = more === 'motion' ? '' : 'motion')} data-testid="motion-open">Motion</button>{/if}
-            {#if session.video}
-              <button aria-expanded={more === 'options'} title="Speed, loop, tracks and picture" onclick={() => (more = more === 'options' ? '' : 'options')} data-testid="more">Options{rate === 1 ? '' : ` ${rate}x`}</button>
-            {/if}
-            <button class="icon" title="Full screen{hint('full')}" aria-label="Full screen" onclick={fullscreen} data-testid="full"><Glyph name="full" /></button>
-            </span>
-          </div>
+          <Timeline {K} {marks} {loop} {buckets} {lanes} {t} {dur} film={alt || !duration ? '' : url} onscrub={scrub} ongo={(ms) => { seek(ms); t = ms; }} />
+          <Transport {video} {running} {t} {dur} {rate} {rates} {vol} {muted} {loop} {marks} {sources} {src} {rows} {place} queue={queue.length} first={!beside(-1)} last={!beside(1)} {prefs} set={setPref} {more} onmore={openMore} {hint} {act} subs={!!subs.length} sub={!!sub} again={over0} {sleep} copies={!!vid?.blob} {onTop} onscript={pickSource} />
         </div>
       {/if}
+      {#if small}<Mini box={screenEl} title={heading} {running} share={t / dur} at={prefs.mini} {hint} onplace={(at, was = screenEl.getBoundingClientRect()) => { setPref('mini', at); glide(was); }} onplay={toggle} onfull={toFull} onclose={toLibrary} />{/if}
     </section>
 
     <aside class="side">
-      {#if src}<div class="deck">
-        <section>
-          <h2>Scripts <b>{sources.length}</b>{#if scans && current}<button title="Edit the pack's title, video, beans and funscripts, or make a pack from this video and its scripts" onclick={() => edit(current)} data-testid="edit-open">{session.pack ? 'Edit pack' : 'Make a pack'}</button>{/if}</h2>
-          <div class="scripts" data-testid="scripts" bind:clientWidth={listW}>
-            {#each rows as r, i (r.name)}
-              <button class="script bare" aria-pressed={r.name === src.name} data-name={r.name} title="Play this script{hint('script')}" onclick={() => pickSource(r.name)}>
-                <span class="t">{r.label}</span>
-                {#if r.match !== undefined}<span class="m" class:ok={r.match} class:warn={!r.match}>{matchWord[r.match]}</span>{/if}
-                <span class="by">{[r.author, r.axes.join(', ')].filter(Boolean).join(' · ')}</span>
-                {#if strips[i]?.length}<Strip strip={{ buckets: r.name === src.name ? buckets : strips[i], width: 100 }} w={Math.max(0, listW - 20)} h={24} progress={r.name === src.name ? played01 : 0} />{/if}
-              </button>
-            {/each}
-          </div>
-          {#if match}<p class="says" class:warn={!match.match} data-testid="match">{match.text}</p>{/if}
-          {#if run?.error}<p class="says bad">{run.error}</p>{/if}
-        </section>
-        <section>
-          <h2>Motion{#if names.length > 1}<select id="chan" aria-label="Channel" title="Channel shown over and in the timeline" value={chan} onchange={(e) => (chosen = e.currentTarget.value)}>
-                {#each names as n}<option>{n}</option>{/each}
-              </select>{:else if names.length}<b>{chan}</b>{/if}</h2>
-          <div class="readout">
-            <span>Pos <b class="n" data-testid="pos">{pos ?? '–'}</b></span>
-            <span title="The script's speed here, in % of the stroke a second">Speed <b class="n">{Math.round(ups)}</b></span>
-            <span>T <b>{clock(t)}</b></span>
-            {#if dev.status === 'on'}<span title="Device offset, negative is earlier{offsetKeys && ` (${offsetKeys} step 10 ms)`}">Offset <b data-testid="offset">{dev.offsetMs > 0 ? '+' : ''}{dev.offsetMs} ms</b></span>{/if}
-          </div>
-          {#if stats}<dl class="stats" data-testid="stats">
-            <div title="From one turn to the next"><dt>Strokes</dt><dd>{stats.strokes.toLocaleString()}</dd></div>
-            <div title="Strokes a minute, while it moves"><dt>A minute</dt><dd>{stats.perMin}</dd></div>
-            <div title="The mean length of a stroke"><dt>Length</dt><dd>{stats.length}%</dd></div>
-            <div title="Mean speed while it moves, % of the stroke a second"><dt>Mean speed</dt><dd>{stats.mean}</dd></div>
-            <div title="Passed 5% of the moving time"><dt>Top speed</dt><dd>{stats.top}</dd></div>
-            <div title="The share of the script's time in which it moves"><dt>Moving</dt><dd>{Math.round(stats.moving * 100)}%</dd></div>
-          </dl>{/if}
-        </section>
-        {#if marks.length}<section>
-          <h2>Moments <b>{marks.length}</b></h2>
-          <div class="spots">{#each marks as m (m)}<button title="Go to this moment" onclick={() => { seek(m); t = m; }} data-testid="spot">{hms(m)}</button>{/each}</div>
-        </section>{/if}
-        {#if rest6.length}<section data-testid="queue"><h2>Next <b>{queue.length - place - 1}</b></h2><Queue items={rest6} total={queue.length - place - 1} onpick={jump} /></section>{/if}
-        <Controls {docs} bind:opts />
-        <section><Meta {session} {src} {docs} {match} {run} /></section>
-      </div>{:else if session.video}
-        <p class="empty">No script yet. {android ? 'Open' : 'Drop'} a .bean or a .funscript, or a .paw pack.</p>
+      {#if src}<Details open={panel && view === 'player'} {session} {sources} {src} {rows} {facts} {match} {docs} {run} {names} {chan} {K} t={panel ? t : 0} pos={panel ? pos : null} ups={panel ? ups : 0} {dur} {buckets} {dev} {offsetKeys} {marks} {chapters} {hint} bind:opts next={rest6} left={queue.length - place - 1} onpick={pickSource} onchannel={(n) => (chosen = n)} onseek={(ms) => { seek(ms); t = ms; }} onjump={jump} onedit={scans && current ? () => edit(current) : null} />
+      {:else if session.video}
+        <div class="empty"><p>No script yet. {android ? 'Open' : 'Drop'} a .bean, a .funscript or a .paw pack.</p><button onclick={() => input.click()}>Open file</button></div>
       {/if}
     </aside>
   </main>

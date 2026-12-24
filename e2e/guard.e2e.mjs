@@ -17,10 +17,10 @@ else {
   // the port is taken: that can be the real Intiface Central, so not even a try that is known to be refused is made there
   if (!own) console.log('NOT TESTED here: port 12345 is in use, so only another address was tried');
   const urls = [...(own ? ['ws://127.0.0.1:12345'] : []), `ws://127.0.0.1:${other.address().port}`, 'ws://192.0.2.1:12345'];
-  const ifc = await fakeIntiface(), server = await preview({ preview: { port: 4187, strictPort: true, host: '127.0.0.1' } }), browser = await launch();
+  const ifc = await fakeIntiface(), server = await preview({ preview: { port: 0, host: '127.0.0.1' } }), browser = await launch();
   try {
     const p = await browser.newPage();
-    await p.goto('http://127.0.0.1:4187/');
+    await p.goto(server.resolvedUrls.local[0]);
     await p.keyboard.press('d');
     for (const u of urls) {
       await p.fill('[data-testid=device-url]', u);

@@ -13,8 +13,9 @@ writeFileSync(join(data, 'index.json'), JSON.stringify({ folders: [dir] }));
 let a;
 async function check(what) {
   const { page } = a;
-  await page.waitForFunction(() => { const v = document.querySelector('video.film'); return v?.currentTime > 0.2 && [...v.textTracks].some((t) => t.mode === 'showing' && t.activeCues?.length); }, null, { timeout: 20000 });
+  await page.waitForFunction(() => { const v = document.querySelector('video.film'); return v?.currentTime > 0.2 && document.querySelector('[data-testid=cue]'); }, null, { timeout: 20000 });
   await page.click('[data-testid=more]');
+  await page.click('[data-testid=opt-tracks]');
   assert.deepEqual(await page.locator('[data-testid=subs] option').allTextContents(), ['Off', 'English'], what);
   assert.deepEqual(await page.locator('[data-testid=audio] option').allTextContents(), ['Track 1 \u00b7 English', 'Track 2 \u00b7 Japanese'], what);
   await page.selectOption('[data-testid=audio]', '1');

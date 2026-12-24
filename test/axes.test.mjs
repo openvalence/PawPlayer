@@ -203,3 +203,18 @@ test('strokes for a device: stretched to the ends, halved, and gaps filled, in o
     assert.ok(r.every((p, i) => p.pos >= 0 && p.pos <= 100 && (!i || p.at > r[i - 1].at)), JSON.stringify(r));
   }
 });
+test('TCode: a beat is an empty line to tcode.rs, a WebSocket has none; after a silence nothing is held where it may no longer be', async () => {
+  let t = 0;
+  const P = fakePort(), B = tcodeBridge({ via: 'COM5', invoke: P.invoke, now: () => t });
+  await B.start();
+  assert.deepEqual([B.unwatched(), await B.beat(), P.lines], [false, false, ['']]);
+  await B.linear(0, 0, 0, 100); t = 200;
+  await B.beat(); await B.linear(0, 0, 9999, 4000); t = 1000;
+  await B.stopAll();
+  assert.equal(P.lines.at(-2), 'L02000I100 V00000I100\n', 'on time: held on its way');
+  await B.beat(); await B.linear(0, 0, 0, 100); t = 1200; await B.linear(0, 0, 9999, 4000); t = 2500;
+  await B.stopAll();
+  assert.deepEqual(P.lines.slice(-2), ['V00000I100\n', 'DSTOP\n'], 'late: tcode.rs may have stopped it on the way');
+  const W = tcodeBridge({ via: 'ws', host: 'x' });
+  assert.deepEqual([W.unwatched(), W.beat], [true, undefined]);
+});

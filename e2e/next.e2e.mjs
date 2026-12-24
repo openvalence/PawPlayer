@@ -15,7 +15,7 @@ const lib = fakeLibrary(await buildFixture());
 lib.scenes.find((s) => s.id === '127').tags = ['Paw']; // the one that never decodes
 const fake = await startFakeStash(lib);
 fake.transcode = false;
-const server = await preview({ preview: { port: 4191, strictPort: true, host: '127.0.0.1' } });
+const server = await preview({ preview: { port: 0, host: '127.0.0.1' } });
 const browser = await launch({ args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required'] });
 try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } }), errors = [];
@@ -29,7 +29,7 @@ try {
   }, fake.url);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.goto('http://127.0.0.1:4191/');
+  await p.goto(server.resolvedUrls.local[0]);
   await p.waitForFunction(() => document.querySelectorAll('[data-testid=grid] [data-testid=card]').length === 4);
   const cards = () => p.$$eval('[data-testid=grid] [data-testid=card] .t', (c) => c.map((x) => x.textContent.trim()));
   const order = (await cards()).filter((t) => !/Film/.test(t)), all = await cards();
@@ -48,17 +48,17 @@ try {
   await plays(one);
   // Stop is the default: it ends and stays
   await p.click('[data-testid=more]');
-  assert.equal(await p.inputValue('[data-testid=end]'), 'stop');
+  assert.equal(await p.getAttribute('[data-testid=end-stop]', 'aria-pressed'), 'true');
   await end();
   await p.waitForFunction(() => document.querySelector('video.film').ended);
   await p.waitForTimeout(300);
   assert.equal(await p.locator('[data-testid=up-next]').count(), 0);
   // Repeat
-  await p.selectOption('[data-testid=end]', 'repeat');
+  await p.click('[data-testid=end-repeat]');
   await p.evaluate(() => { const v = document.querySelector('video.film'); v.currentTime = v.duration - 0.3; return v.play(); });
   await p.waitForFunction(() => { const v = document.querySelector('video.film'); return !v.paused && v.currentTime > 0.1 && v.currentTime < 2; });
   // Next: said for 5 s; Esc keeps it here, else it plays
-  await p.selectOption('[data-testid=end]', 'next');
+  await p.click('[data-testid=end-next]');
   await p.click('[data-testid=more]');
   await end();
   await p.waitForSelector('[data-testid=up-next]');

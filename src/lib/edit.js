@@ -4,9 +4,11 @@
 //
 // An entry is {name, role, from (its name in the pack, copied raw) | path (a file on disk) | text (written here), bean
 // (parsed) | script (the funscript's JSON), size, changed}. A video linked in place of the pack's own keeps the pack's
-// name for it with the new file's extension, so the beans and funscripts still share its stem (spec/paw.md).
+// name for it with the new file's extension, so the beans and funscripts still share its stem (spec/paw.md). id is the name an
+// entry had when it was opened or added: it stays through a rename and a replaced file, so changes() can tell those apart.
 import { parseBean, writeBean, fromFunscript, packManifest, checkPackManifest, safeName, matchBean, roundHalfEven, PawError, PACK, SHOTS } from '../vendor/paw.js';
-import { matchReport, channelOf, movePoints, moveDoc, mapper } from './load.js';
+import { matchReport, channelOf, movePoints, moveDoc, mapper, mapText, evaluateSource } from './load.js';
+import { heatBuckets, scriptStats, count } from './play.js';
 
 export { moveDoc };
 
@@ -40,6 +42,29 @@ export function addChip(list, text, what = 'tag') {
   if (list.length >= TAGS_MAX) return { list, error: `A pack can have ${TAGS_MAX} ${what}s at most.` };
   return { list: [...list, t], error: '' };
 }
+/** A list pasted or typed at once, its parts split at commas, semicolons, tabs and lines. A part that is there already is
+ *  left out and said; what is refused stays out with the reason. -> {list, error, note} */
+export function addChips(list, text, what = 'tag') {
+  const parts = text.split(/[,;\t\r\n]+/).map((t) => t.trim()).filter(Boolean), was = list.length;
+  if (parts.length < 2) return { ...addChip(list, text.replace(/[,;\t\r\n]+/g, ' '), what), note: '' };
+  let had = 0, error = '';
+  for (const t of parts) {
+    if (list.some((x) => x.toLowerCase() === t.toLowerCase())) { had++; continue; }
+    const r = addChip(list, t, what);
+    list = r.list;
+    error ||= r.error;
+  }
+  return { list, error, note: had ? `${count(list.length - was, what)} added. ${had} ${had === 1 ? 'was' : 'were'} there already.` : '' };
+}
+/** What a typed text may become, best first: the names that start with it, then those with a word that does, then those that
+ *  hold it, the ones used most first in each. names: [[name, times used]]; not: the names already taken. */
+export function suggest(names, text, not = [], n = 8) {
+  const q = text.trim().toLowerCase(), taken = new Set(not.map((x) => x.toLowerCase()));
+  const rank = (x) => (x.startsWith(q) ? 0 : x.includes(` ${q}`) ? 1 : x.includes(q) ? 2 : 3);
+  return names.map(([name, uses]) => ({ name, uses, r: rank(name.toLowerCase()) })).filter((x) => x.r < 3 && !taken.has(x.name.toLowerCase()))
+    .sort((a, b) => a.r - b.r || b.uses - a.uses || a.name.localeCompare(b.name)).slice(0, n);
+}
+
 /** Why a list of tags or characters is refused (paw.js checkTags), or ''. */
 export function chipsProblem(list, what = 'tag') {
   if (list.length > TAGS_MAX) return `There are ${list.length} ${what}s, and ${TAGS_MAX} is the most a pack can have.`;
@@ -56,7 +81,7 @@ const stemOf = (name) => name.replace(/\.[^./]*$/, '');
 /** An entry for a bean or funscript from its text; error says why it is refused. */
 export function scriptEntry(name, role, text, src) {
   const kind = kindOf(name);
-  const e = { name, role, ...src, size: new TextEncoder().encode(text).length, kind };
+  const e = { id: name, name, role, ...src, size: new TextEncoder().encode(text).length, kind };
   try {
     if (kind === 'bean') e.bean = parseBean(text);
     else { e.script = JSON.parse(text); fromFunscript(e.script); }
@@ -69,7 +94,7 @@ export function scriptEntry(name, role, text, src) {
 export function fromPack(path, pack, texts, video) {
   const entries = pack.files.map((f) => (texts.has(f.name) && kindOf(f.name)
     ? scriptEntry(f.name, f.role, texts.get(f.name), { from: f.name })
-    : { name: f.name, role: f.role, from: f.name, size: f.size }));
+    : { id: f.name, name: f.name, role: f.role, from: f.name, size: f.size }));
   const { files, ...manifest } = pack.manifest;
   return { mode: 'pack', src: path, dest: path, manifest, title: manifest.title ?? '', ...details(manifest), entries, video, oldVideo: video, map: null };
 }
@@ -96,7 +121,9 @@ export const setTitle = (m, title) => ({ ...m, title });
 /** One of the details set: key 'tags', 'artist' or 'characters'. */
 export const setDetail = (m, key, value) => ({ ...m, [key]: value });
 
-/** Beans and funscripts added ({name, path, text} each): a bad one is refused with the reason; a name the pack has already
+// a file dropped on the window has no path the page can see, so its text is what Save writes
+const from = (f) => (f.path ? { path: f.path } : { text: f.text });
+/** Beans and funscripts added ({name, path, text} each, no path for a dropped one): a bad one is refused with the reason; a name the pack has already
  *  is replaced. -> {model, refused: [lines]} */
 export function addScripts(m, files) {
   const refused = [];
@@ -105,15 +132,62 @@ export function addScripts(m, files) {
     const kind = kindOf(f.name);
     if (!kind) { refused.push(`${f.name}: not a .bean or .funscript.`); continue; }
     if (!safeName(f.name)) { refused.push(`${f.name}: not a name a pack may hold.`); continue; }
-    const e = scriptEntry(f.name, kind === 'bean' ? 'bean' : 'script', f.text, { path: f.path, changed: true });
+    const e = scriptEntry(f.name, kind === 'bean' ? 'bean' : 'script', f.text, { ...from(f), changed: true });
     if (e.error) { refused.push(`${f.name} is refused: ${e.error}`); continue; }
     const at = entries.findIndex((x) => x.name.toLowerCase() === f.name.toLowerCase());
-    entries = at < 0 ? [...entries, e] : entries.map((x, i) => (i === at ? e : x));
+    entries = at < 0 ? [...entries, e] : entries.map((x, i) => (i === at ? { ...e, id: x.id, picked: f.name } : x));
   }
   return { model: { ...m, entries }, refused };
 }
 
 export const removeEntry = (m, name) => ({ ...m, entries: m.entries.filter((e) => e.name !== name) });
+
+/** Another file ({name, path, text}) in the place of an entry, under the entry's own name. It has to be of the same kind.
+ *  -> {model, error} */
+export function replaceEntry(m, name, file) {
+  const e = m.entries.find((x) => x.name === name);
+  if (!e?.kind || kindOf(file.name) !== e.kind) return { model: m, error: `${file.name} is not a ${e?.kind === 'bean' ? '.bean' : '.funscript'}, so it can't replace ${name}.` };
+  const n = scriptEntry(name, e.role, file.text, { ...from(file), changed: true, picked: file.name });
+  if (n.error) return { model: m, error: `${file.name} is refused: ${n.error}` };
+  return { model: { ...m, entries: m.entries.map((x) => (x === e ? { ...n, id: e.id } : x)) }, error: '' };
+}
+
+/** An entry under another name, given without the extension, which stays. -> {model, error} */
+export function renameEntry(m, name, stem) {
+  const e = m.entries.find((x) => x.name === name), next = stem.trim() + /\.[^./]*$/.exec(name)[0];
+  if (!e || next === name || !stem.trim()) return { model: m, error: '' };
+  if (!safeName(next)) return { model: m, error: `${next} is not a name a pack may hold.` };
+  if (m.entries.some((x) => x !== e && x.name.toLowerCase() === next.toLowerCase())) return { model: m, error: `${next} is in the pack already.` };
+  return { model: { ...m, entries: m.entries.map((x) => (x === e ? { ...e, name: next } : x)) }, error: '' };
+}
+
+/** A bean moved to place `to` among the beans, or a funscript among the funscripts. The first bean is the pack's own: a
+ *  player opens on it (spec/paw.md). */
+export function moveEntry(m, name, to) {
+  const e = m.entries.find((x) => x.name === name), kin = m.entries.filter((x) => x.kind === e.kind && x !== e);
+  kin.splice(Math.max(0, Math.min(kin.length, to)), 0, e);
+  let i = 0;
+  const entries = m.entries.map((x) => (x.kind === e.kind ? kin[i++] : x));
+  return entries.every((x, k) => x === m.entries[k]) ? m : { ...m, entries };
+}
+
+const motions = new WeakMap();
+/** What the editor draws of a bean or funscript: {K (its stroke, else its first channel, evaluated), dur (ms, to its last
+ *  point), axes, buckets (its speeds over dur), points, stats (play.js scriptStats)}, or null when it cannot be read. */
+export function motionOf(e) {
+  const of = e.bean ?? e.script;
+  if (!of || e.error) return null;
+  if (motions.has(of)) return motions.get(of);
+  let r = null;
+  try {
+    const c = e.bean ? 'stroke' : channelOf(e.name);
+    const { channels } = evaluateSource(e.bean ? { kind: 'bean', bean: e.bean } : { kind: 'funscript', doc: fromFunscript(e.script, { channel: c }) });
+    const K = channels.stroke?.length ? channels.stroke : Object.values(channels).find((k) => k.length) ?? [], dur = K.at(-1)?.[0] ?? 0;
+    r = { K, dur, axes: Object.keys(channels), buckets: heatBuckets(K, dur, 480), points: Object.values(channels).reduce((a, k) => a + k.length, 0), stats: scriptStats(K) };
+  } catch { /* what is wrong is said by Save */ }
+  motions.set(of, r);
+  return r;
+}
 
 /** A bean's label and author changed: the bean is written again with writeBean. A signed bean is refused, since a
  *  changed bean no longer matches its signature. -> {model, error} */
@@ -129,13 +203,13 @@ export function setBean(m, name, { label, author }) {
   } catch (x) { return { model: m, error: `${name}: ${msg(x)}` }; }
 }
 
-/** A video linked in place of the pack's own. file: {name, path, size}; facts: the new video's {durationMs, fps, frames?,
+/** A video linked in place of the pack's own. file: {name, path, size, blob: what the page plays and measures}; facts: the new video's {durationMs, fps, frames?,
  *  size, sha256?, width, height}. The alignment is measured afterwards (setMap). */
 export function linkVideo(m, file, facts) {
   const old = m.entries.find((e) => e.role === 'video');
   const ext = /\.[^./]*$/.exec(file.name)?.[0] ?? '';
   const name = old ? stemOf(old.name) + ext.toLowerCase() : file.name;
-  const entry = { name, role: 'video', path: file.path, size: file.size, changed: true, picked: file.name };
+  const entry = { id: old?.id ?? name, name, role: 'video', path: file.path, size: file.size, changed: true, picked: file.name, blob: file.blob };
   const entries = old ? m.entries.map((e) => (e === old ? entry : e)) : [entry, ...m.entries];
   return { ...m, entries, video: { ...facts, name }, map: null, shots: null };
 }
@@ -152,15 +226,18 @@ export function encodeSource(m) {
   return v.from && m.src ? { path: m.src, entry: v.from, name: v.name } : null;
 }
 
-/** The MP4 an encode made ({path, size, encoder}) in place of the webm or mkv, named <stem>.mp4, with its facts. same: it
+/** The video that was opened back in place of the one linked: the scripts are as they were. */
+export const keepVideo = (m, opened) => ({ ...m, entries: m.entries.map((e) => (e.role === 'video' ? opened.entries.find((x) => x.role === 'video') ?? null : e)).filter(Boolean), video: opened.video, map: null, shots: null });
+
+/** The MP4 an encode made ({path, size, encoder, blob}) in place of the webm or mkv, named <stem>.mp4, with its facts. same: it
  *  stands for the video that was opened (the pack's own, or Make a pack's), so it is the same frames at the same times and
  *  the scripts go onto it at offset 0 and scale 1 (sameMap). -> {model, same} */
 export function useEncoded(m, file, facts) {
   const v = m.entries.find((e) => e.role === 'video');
   const was = v.picked ?? v.path?.split(/[\\/]/).pop() ?? v.name;
-  const r = linkVideo(m, { name: `${stemOf(v.name)}.mp4`, path: file.path, size: file.size }, facts);
-  const entries = r.entries.map((e) => (e.role === 'video' ? { ...e, picked: was, encoder: file.encoder } : e));
-  return { model: { ...r, entries }, same: !v.changed };
+  const r = linkVideo(m, { name: `${stemOf(v.name)}.mp4`, path: file.path, size: file.size, blob: file.blob }, facts), same = !v.changed;
+  const entries = r.entries.map((e) => (e.role === 'video' ? { ...e, picked: was, encoder: file.encoder, same } : e));
+  return { model: { ...r, entries }, same };
 }
 
 /** The mapping for an MP4 made from the opened video: offset 0, scale 1, Move ticked; the alignment (r, alignVideos'
@@ -241,10 +318,16 @@ const shotless = (m) => m.entries.filter((e) => e.bean && !e.bean.signature && !
 /** Save has to measure the video's shots first (m.shots, align.js videoShots): a bean it writes gets them. */
 export const needsShots = (m) => !m.shots && (!!m.map?.apply || shotless(m).length > 0);
 
+let memo = null; // the last result: a title typed or a tag added asks again for the same scripts
 /** What Save does to each bean and funscript when the scripts are moved: [{name, kind, dropped, total, text}] or an error.
  *  Every time moves by the mapping, new = old x scale + offsetMs. Beans get the new video's fingerprint and shots. */
 export function moved(m) {
   if (!m.map?.apply) return { list: [], error: null };
+  const of = [m.entries, m.map, m.video, m.shots];
+  if (!memo || of.some((x, i) => x !== memo.of[i])) memo = { of, r: moveAll(m) };
+  return memo.r;
+}
+function moveAll(m) {
   const off = { offsetMs: Math.round(m.map.offsetMs || 0), scale: m.map.scale ?? 1 }, dur = Math.round(m.video.durationMs), fp = fingerprintOf(m.video, m.shots);
   if (!fp) return { list: [], error: 'The new video\'s frame rate cannot be read (only MP4 and MOV carry it), so a bean cannot be given its fingerprint. Link it without moving the scripts.' };
   const list = [];
@@ -326,8 +409,45 @@ export function problems(m) {
 }
 
 /** The changes, for the unsaved marker: true once anything differs from what was opened. */
-export const dirty = (m, opened) => m !== opened && (m.title !== opened.title || m.artist.trim() !== opened.artist || String(m.tags) !== String(opened.tags)
-  || String(m.characters) !== String(opened.characters) || m.entries !== opened.entries || m.mode === 'make');
+export const dirty = (m, opened) => m !== opened && (m.title.trim() !== opened.title || m.artist.trim() !== opened.artist || String(m.tags) !== String(opened.tags)
+  || String(m.characters) !== String(opened.characters) || m.entries.length !== opened.entries.length || m.entries.some((e, i) => e !== opened.entries[i]) || m.mode === 'make');
+
+/** What Save would change, one short line each, in the order the screen has them. */
+export function changes(m, opened) {
+  if (!dirty(m, opened)) return [];
+  const out = [], idOf = (e) => e.id ?? e.name, was = new Map(opened.entries.map((e) => [idOf(e), e])), ids = new Set(m.entries.map(idOf));
+  if (m.mode === 'make') out.push(`New pack ${m.dest.split(/[\\/]/).pop()}`);
+  for (const [key, name] of [['title', 'Title'], ['artist', m.mode === 'stash' ? 'Studio' : 'Artist']]) {
+    const to = m[key].trim();
+    if (to !== opened[key]) out.push(to ? `${name}: ${to}` : `${name} removed`);
+  }
+  for (const [key, name] of [['tags', 'Tags'], ['characters', m.mode === 'stash' ? 'Performers' : 'Characters']]) {
+    const has = (l, x) => l.includes(x), add = m[key].filter((x) => !has(opened[key], x)), gone = opened[key].filter((x) => !has(m[key], x));
+    if (add.length || gone.length) out.push(`${name}: ${[...add.map((x) => `+${x}`), ...gone.map((x) => `\u2212${x}`)].join(', ')}`);
+    else if (String(m[key]) !== String(opened[key])) out.push(`${name}: another order`);
+  }
+  const video = m.entries.find((e) => e.role === 'video');
+  if (video?.changed) out.push(video.encoder ? `Video: ${video.picked} as MP4` : `Video: ${video.picked}`);
+  const scripts = m.entries.filter((e) => e.kind);
+  if (m.map?.apply && !(m.map.same && !m.map.offsetMs)) {
+    const n = moved(m).list.reduce((a, x) => a + x.dropped, 0), how = mapText(m.map);
+    if (how !== 'as it is' || n) out.push(`${count(scripts.length, 'script')} moved ${how}${n ? `, ${count(n, 'point')} cut off` : ''}`.replace('moved as it is, ', ': '));
+  }
+  for (const e of m.mode === 'make' ? [] : scripts) {
+    const o = was.get(idOf(e));
+    if (!o) { out.push(`${e.name} added`); continue; }
+    if (o.name !== e.name) out.push(`${o.name} renamed ${e.name}`);
+    if (e.picked) out.push(`${e.name} replaced${e.picked === e.name ? '' : ` by ${e.picked}`}`);
+    else if (e.bean && e.bean !== o.bean) {
+      const what = ['label', 'author'].filter((k) => (e.bean[k] ?? '') !== (o.bean[k] ?? '')).map((k) => (e.bean[k] ? `${k} ${e.bean[k]}` : `no ${k}`));
+      if (what.length) out.push(`${e.name}: ${what.join(', ')}`);
+    }
+  }
+  for (const e of opened.entries) if (e.kind && !ids.has(idOf(e))) out.push(`${e.name} removed`);
+  const order = (x, y) => x.entries.filter((e) => e.kind && y.has(idOf(e))).map(idOf).join('\n');
+  if (order(m, was) !== order(opened, ids)) out.push('Scripts in another order');
+  return out;
+}
 
 /** The plan for edit_save: the manifest without files, and the entries in pack order (the video, the beans, the
  *  funscripts, then the rest as they were). app: {name, version, commit}. */

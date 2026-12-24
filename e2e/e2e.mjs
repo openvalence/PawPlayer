@@ -11,7 +11,7 @@ import { addFiles, emptySession, sourcesOf, evaluateSource } from '../src/lib/lo
 import { positionAt } from '../src/lib/play.js';
 
 const fx = buildFixture();
-const server = await preview({ preview: { port: 4179, strictPort: true, host: '127.0.0.1' } });
+const server = await preview({ preview: { port: 0, host: '127.0.0.1' } });
 const browser = await launch({ args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
 const errors = [];
@@ -23,7 +23,7 @@ const at = async (sec) => {
   await page.waitForTimeout(150);
   return Number(await page.getAttribute('[data-testid=marker]', 'data-pos'));
 };
-const url = 'http://127.0.0.1:4179/';
+const url = server.resolvedUrls.local[0];
 // the script list in the side panel: the one playing, and a click on one
 const playing = () => page.evaluate(() => document.querySelector('[data-testid=scripts] [aria-pressed=true]')?.dataset.name);
 const pick = (name) => page.click(`[data-testid=scripts] [data-name="${name}"]`);

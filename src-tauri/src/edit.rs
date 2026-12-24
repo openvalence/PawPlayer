@@ -402,12 +402,15 @@ fn end_records(n: u64, cd_off: u64, cd_size: u64) -> Vec<u8> {
   h
 }
 
-/// Progress over a number of bytes, and the cancel flag checked between chunks.
+/// Progress over a number of bytes, what they are for, and the cancel flag checked between chunks.
 struct Meter<'a> {
   total: u64,
   done: u64,
   cancel: &'a AtomicBool,
-  emit: &'a mut dyn FnMut(f64),
+  emit: &'a mut dyn FnMut(Value),
+  /// "copy" while the pack is written, "check" while it is read back, and the entry it is at
+  step: &'static str,
+  name: String,
 }
 impl Meter<'_> {
   fn add(&mut self, n: u64) -> Result<(), String> {
@@ -417,9 +420,15 @@ impl Meter<'_> {
     let before = self.done * 100 / self.total.max(1);
     self.done += n;
     if self.done * 100 / self.total.max(1) != before {
-      (self.emit)(self.done as f64 / self.total.max(1) as f64);
+      self.say(self.done as f64 / self.total.max(1) as f64);
     }
     Ok(())
+  }
+  fn say(&mut self, p: f64) {
+    (self.emit)(json!({ "p": p, "step": self.step, "name": self.name }));
+  }
+  fn at(&mut self, step: &'static str, name: &str) {
+    (self.step, self.name) = (step, name.into());
   }
 }
 
@@ -453,9 +462,9 @@ impl Drop for Temp {
 }
 
 /// Saves a plan. `may_replace` (dest_rule): the destination may be replaced if it is there; if not, a file that appears
-/// there during the save is not replaced either. progress gets 0..1. -> {path, size, notes}: notes say what was removed
+/// there during the save is not replaced either. progress gets {p: 0..1, step, name} (Meter). -> {path, size, notes}: notes say what was removed
 /// from a funscript's metadata.
-pub fn save(plan: &Plan, may_replace: bool, cancel: &AtomicBool, progress: &mut dyn FnMut(f64)) -> Result<Value, String> {
+pub fn save(plan: &Plan, may_replace: bool, cancel: &AtomicBool, progress: &mut dyn FnMut(Value)) -> Result<Value, String> {
   let dest = Path::new(&plan.dest);
   let fname = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
   if !plan.manifest.is_object() {
@@ -535,7 +544,7 @@ pub fn save(plan: &Plan, may_replace: bool, cancel: &AtomicBool, progress: &mut 
   let mut tmp = Temp(tmp_path.clone(), false);
   let mut f = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&tmp.0).map_err(|e| format!("A file could not be made in {}: {e}", dir.display()))?;
   let total = sizes.iter().sum::<u64>() + sizes.iter().zip(&plan.entries).filter(|(&s, e)| e.from.is_none() && s <= VERIFY_MAX).map(|(s, _)| s).sum::<u64>();
-  let mut meter = Meter { total: total.max(1), done: 0, cancel, emit: progress };
+  let mut meter = Meter { total: total.max(1), done: 0, cancel, emit: progress, step: "copy", name: String::new() };
   let bad_write = |_| "The new pack could not be written. The disk may be full. Nothing was saved.".to_string();
 
   let head = local_header("paw.json", 0, first.len() as u64);
@@ -547,6 +556,7 @@ pub fn save(plan: &Plan, may_replace: bool, cancel: &AtomicBool, progress: &mut 
   let mut video_sha: Option<String> = None;
   let mut src_dir = src_dir;
   for (e, &size) in plan.entries.iter().zip(&sizes) {
+    meter.at("copy", &e.name);
     let head = local_header(&e.name, 0, size);
     f.write_all(&head).map_err(bad_write)?;
     let (crc, sha) = if let Some(n) = &e.from {
@@ -614,6 +624,7 @@ pub fn save(plan: &Plan, may_replace: bool, cancel: &AtomicBool, progress: &mut 
       return Err(fail(format!("{} has the wrong size", e.name)));
     }
     if e.from.is_none() && size <= VERIFY_MAX {
+      meter.at("check", &e.name);
       f.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
       let (_, sha) = copy(&mut (&mut f).take(size), &mut std::io::sink(), size, &mut meter, &e.name)?;
       if &sha != want {
@@ -639,7 +650,7 @@ pub fn save(plan: &Plan, may_replace: bool, cancel: &AtomicBool, progress: &mut 
     _ => format!("{fname} could not be put in place: {e}. Nothing was changed."),
   })?;
   tmp.1 = true;
-  (meter.emit)(1.0);
+  meter.say(1.0);
   Ok(json!({ "path": plan.dest, "size": len, "notes": notes }))
 }
 
@@ -811,7 +822,8 @@ mod tests {
     plan.entries[0] = path("clip.mp4", "video", &gone);
     let p2 = plan.clone();
     let g = gone.clone();
-    let err = save(&p2, true, &AtomicBool::new(false), &mut |f| {
+    let err = save(&p2, true, &AtomicBool::new(false), &mut |x| {
+      let f = x["p"].as_f64().unwrap();
       if f > 0.0 && f < 0.5 {
         let _ = fs::write(&g, b"short");
       }
@@ -823,6 +835,21 @@ mod tests {
     assert!(save(&plan, true, &stop, &mut |_| stop.store(true, Ordering::Relaxed)).unwrap_err().contains("Cancelled"));
     assert_eq!(fs::read(&pack).unwrap(), before, "the pack is byte for byte as it was");
     assert!(leftovers(&d).is_empty(), "no temp file left: {:?}", leftovers(&d));
+  }
+
+  #[test]
+  fn progress_names_what_is_copied_then_what_is_checked() {
+    let d = dir("said");
+    let (pack, _) = first(&d);
+    let video = d.join("new.mp4");
+    fs::write(&video, vec![1u8; 3 << 20]).unwrap();
+    let plan = Plan { src: Some(pack.to_string_lossy().into()), dest: pack.to_string_lossy().into(), manifest: man(None), entries: vec![path("clip.mp4", "video", &video), from("clip.bean", "bean"), from("clip.funscript", "script")] };
+    let mut said: Vec<Value> = vec![];
+    save(&plan, true, &AtomicBool::new(false), &mut |x| said.push(x)).unwrap();
+    let steps: Vec<_> = said.iter().filter(|x| x["name"] == "clip.mp4").map(|x| x["step"].as_str().unwrap()).collect();
+    assert!(steps.starts_with(&["copy"]) && steps.ends_with(&["check"]), "{steps:?}");
+    assert!(said.windows(2).all(|w| w[0]["p"].as_f64() <= w[1]["p"].as_f64()), "it never goes back");
+    assert_eq!(said.last().unwrap()["p"], 1.0);
   }
 
   #[test]

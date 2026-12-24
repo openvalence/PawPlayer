@@ -59,7 +59,7 @@ export function valenceBridge({ host, fetch, WebSocketImpl, session = createSess
         if (!g) throw new Error('The hub lets PawPlayer watch, not move it. Allow control for it in Phosphor.');
         lead = g.scheduleLatencyUs || 0;
         const id = x.state.identity ?? {};
-        dev = { index: 0, name: id.hub_name || id.product || 'Valence hub', profile: 'nucleus-capstan', gap_ms: 0, lead_ms: Math.round(lead / 1000), linear: [{ feature: 0, axis: 'stroke', range: [0, TOP], ms: null }], other: [] };
+        dev = { index: 0, name: id.hub_name || id.product || 'Valence hub', profile: 'nucleus-capstan', plans: true, gap_ms: 0, lead_ms: Math.round(lead / 1000), linear: [{ feature: 0, axis: 'stroke', range: [0, TOP], ms: null }], other: [] };
         s = x;
         x.on('close', () => { if (s !== x) return; s = null; for (const cb of closed) cb('The Valence hub closed the connection.'); });
       } catch (e) { x.close?.(); throw e; }

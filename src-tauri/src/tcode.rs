@@ -1,11 +1,13 @@
 //! TCode devices (OSR2, SR6) over a serial port or UDP: the page writes the lines (src/lib/tcode.js), this carries them.
 //! One thread writes, so a slow port never holds the window and the lines keep their order. A write that fails ends the
-//! connection, and the next line sent says so. The device is told to stop when the main window closes.
+//! connection, and the next line sent says so. The device is told to stop when the main window closes, and when the page
+//! goes silent for LATE: it sends an empty line several times a second while it times moves, and from the first one on
+//! every line is a sign of life, until a DSTOP. A page that never sent one is not watched.
 //! A test (PAWPLAYER_DATA is set) sees no serial port and reaches one address, PAWPLAYER_TCODE on 127.0.0.1.
 
 use std::io::{Read, Write};
 use std::net::{ToSocketAddrs, UdpSocket};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -15,6 +17,11 @@ const ASK_FOR: Duration = Duration::from_millis(2500); // an ESP32 starts over w
 const ASK_EVERY: Duration = Duration::from_millis(700);
 /// Lines waiting to be written. A port that falls this far behind (over a second of moves) is not keeping up.
 const WAITING: usize = 64;
+
+/// Longer than the page's own limit and its beat together (src/lib/device.js LATE_MS, BEAT_EVERY), so a stop from here always
+/// finds the page starting over as well.
+const LATE: Duration = Duration::from_millis(1200);
+const STOP: &str = "V00000 DSTOP\n";
 
 enum Link {
   Serial(Box<dyn serialport::SerialPort>),
@@ -105,7 +112,19 @@ fn ask(link: &mut Link, max: Duration) -> Result<String, String> {
 }
 
 fn write_all(mut link: Link, rx: Receiver<String>) {
-  for line in rx {
+  let mut watched = false;
+  loop {
+    let line = match rx.recv_timeout(if watched { LATE } else { Duration::from_secs(3600) }) {
+      Ok(l) if l.is_empty() => {
+        watched = true;
+        continue;
+      }
+      Ok(l) => l,
+      Err(RecvTimeoutError::Timeout) if watched => STOP.into(),
+      Err(RecvTimeoutError::Timeout) => continue,
+      Err(RecvTimeoutError::Disconnected) => break,
+    };
+    watched &= !line.contains("DSTOP");
     if link.write(line.as_bytes()).is_err() {
       return;
     }
@@ -142,7 +161,7 @@ impl Tcode {
   /// Every axis held where it is, then the connection closed once that is written.
   pub fn close(&self) {
     if let Some(o) = self.0.lock().unwrap().take() {
-      let _ = o.tx.send("V00000 DSTOP\n".into());
+      let _ = o.tx.send(STOP.into());
       drop(o.tx);
       let _ = o.writer.join();
     }
@@ -163,6 +182,38 @@ mod tests {
       assert!(allowed(None, via, host));
     }
     assert!(!allowed(Some("192.0.2.2:8000"), "udp", "192.0.2.2:8000"));
+  }
+
+  #[test]
+  fn a_page_that_goes_silent_is_stopped_once_and_only_once_it_beat() {
+    let dev = UdpSocket::bind("127.0.0.1:0").unwrap();
+    dev.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+    let link = connect("udp", &dev.local_addr().unwrap().to_string()).unwrap();
+    let (tx, rx) = sync_channel(WAITING);
+    let writer = std::thread::spawn(move || write_all(link, rx));
+    let got = |ms: u64| {
+      let (t0, mut l, mut b) = (Instant::now(), vec![], [0u8; 64]);
+      while t0.elapsed() < Duration::from_millis(ms) {
+        if let Ok(n) = dev.recv(&mut b) {
+          l.push(String::from_utf8_lossy(&b[..n]).into_owned());
+        }
+      }
+      l
+    };
+    tx.send("V05000I20\n".into()).unwrap();
+    assert_eq!(got(1600), ["V05000I20\n"], "it never beat");
+    for _ in 0..8 {
+      tx.send(String::new()).unwrap();
+      std::thread::sleep(Duration::from_millis(200));
+    }
+    tx.send("V06000I20\n".into()).unwrap();
+    assert_eq!(got(900), ["V06000I20\n"], "the beats are not sent, and it is not late yet");
+    assert_eq!(got(2600), [STOP], "silent: stopped, once");
+    tx.send(String::new()).unwrap();
+    tx.send(STOP.into()).unwrap();
+    assert_eq!(got(1600), [STOP], "a stop ends the watch");
+    drop(tx);
+    writer.join().unwrap();
   }
 
   #[test]

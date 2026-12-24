@@ -24,7 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { probeMp4 } from '../src/lib/mp4.js';
 import { writeBean, parse } from '../src/vendor/paw.js';
 import { DOC } from './fixture.mjs';
-import { startFakeStash, stashPanel, pickFilter } from './fakestash.mjs';
+import { startFakeStash, stashPanel, connectStash, pickFilter } from './fakestash.mjs';
 
 const fx = buildFixture(), vids = buildAlignFixtures();
 const lib = join(DIR, 'edit-library'), data = join(DIR, 'edit-data');
@@ -44,12 +44,11 @@ try {
   const card = '[data-testid=grid] [data-key="paw:clip.paw:2026-12-14T12:00:00.000Z"]';
   await P.waitForSelector(card);
   await stashPanel(P);
-  await P.fill('#stash-url', fake.url);
-  await P.fill('#stash-key', 'test-key');
-  await P.click('text=Test');
-  await P.waitForFunction(() => /Connected to Stash/.test(document.querySelector('[data-testid=stash-test]')?.textContent));
+  await connectStash(P, fake.url);
+  await P.click('[data-testid=stash-conn]');
   assert.equal(await P.isChecked('[data-testid=stash-writeback]'), false, 'write-back is off by default');
-  await P.click('button[title="Close the Stash list"]');
+  await P.keyboard.press('Escape');
+  await P.click('[data-testid=stash-close]');
   await P.waitForSelector(`[data-testid=grid] [data-key="stash:${fake.url}/1"]`);
 
   // tags, artist and characters: chips by Enter and comma, saved into paw.json; the card shows the artist and the tags, and
@@ -62,11 +61,11 @@ try {
   await P.fill('[data-testid=edit-tags-in]', 'Animated');
   await P.press('[data-testid=edit-tags-in]', 'Enter');
   await P.fill('[data-testid=edit-tags-in]', 'Fan made,');
-  await P.fill('[data-testid=edit-artist]', 'Fixture Studio');
+  await P.fill('[data-testid=edit-artist-in]', 'Fixture Studio');
   await P.fill('[data-testid=edit-characters-in]', 'Fixture Fox');
   await P.press('[data-testid=edit-characters-in]', 'Enter');
   await P.click('[data-testid=edit-save]');
-  await P.waitForFunction(() => /^Saved clip\.paw\.$/.test(document.querySelector('[data-testid=edit-note]')?.textContent ?? ''), null, { timeout: 60000 });
+  await P.waitForFunction(() => /^Saved clip\.paw\.\s*$/.test(document.querySelector('[data-testid=edit-note]')?.textContent ?? ''), null, { timeout: 60000 });
   assert.deepEqual(fake.mutations, [], 'unticked, nothing is sent to Stash');
   let m = (await readPack(new Blob([readFileSync(pack)]))).manifest;
   assert.deepEqual([m.version, m.tags, m.artist, m.characters], ['2.1', ['Animated', 'Fan made'], 'Fixture Studio', ['Fixture Fox']]);
@@ -98,11 +97,10 @@ try {
   await P.press('[data-testid=edit-tags-in]', 'Enter');
   await P.click('[data-testid=edit-characters] button[aria-label="Remove Fixture Fox"]');
   await P.waitForFunction(() => /Performers removed: Fixture Fox/.test(document.querySelector('[data-testid=edit-stash-diff]')?.textContent ?? ''));
-  const diff = await P.textContent('[data-testid=edit-stash-diff] ul');
-  assert.equal(diff.replace(/\s+/g, ' ').trim(), 'Tags added: Solo Performers removed: Fixture Fox', 'no studio: the artist was not changed here');
+  assert.deepEqual(await P.locator('[data-testid=edit-stash-diff] li').allTextContents(), ['Tags added: Solo', 'Performers removed: Fixture Fox'], 'no studio: the artist was not changed here');
   assert.deepEqual(fake.mutations, []);
   await P.click('[data-testid=edit-save]');
-  await P.waitForFunction(() => /^Saved clip\.paw\. Stash updated\.$/.test(document.querySelector('[data-testid=edit-note]')?.textContent ?? ''), null, { timeout: 60000 });
+  await P.waitForFunction(() => /^Saved clip\.paw\. Stash updated\.\s*$/.test(document.querySelector('[data-testid=edit-note]')?.textContent ?? ''), null, { timeout: 60000 });
   assert.equal(fake.mutations.length, 1);
   const up = fake.mutations[0];
   assert.equal(up.op, 'sceneUpdate');
@@ -141,7 +139,8 @@ try {
   await P.waitForSelector('[data-testid=edit-align]', { timeout: 60000 });
   assert.equal(await P.getAttribute('[data-testid=edit-bean][data-name="clip.bean"]', 'data-match'), 'null');
   assert.match(await P.textContent('[data-testid=edit-bean][data-name="clip.bean"] [data-testid=edit-match]'), /the bean is 4004 ms long and the video 2252[23] ms/);
-  assert.equal(await P.isChecked('[data-testid=edit-apply]'), false, 'a one-shot clip gives no offset to move the scripts by');
+  assert.equal(await P.getAttribute('[data-testid=edit-apply]', 'aria-pressed'), 'false', 'a one-shot clip gives no offset to move the scripts by');
+  assert.match(await P.textContent('[data-testid=edit-verdict]'), /no cut to compare by|Another video/);
   await P.screenshot({ path: join(DIR, 'edit.png') });
   await P.click('[data-testid=edit-save]');
   await P.waitForFunction(() => /^Saved clip\.paw\./.test(document.querySelector('[data-testid=edit-note]')?.textContent ?? ''), null, { timeout: 60000 });
@@ -203,7 +202,7 @@ try {
       await c.page.click('[data-testid=edit-encode]', { timeout: 30000 });
       await c.page.waitForFunction(() => /was re-encoded to scene\.mp4|failed/.test(document.querySelector('[data-testid=edit-note]')?.textContent ?? ''), null, { timeout: 120000 });
       assert.match(await c.page.textContent('[data-testid=edit-note]'), /was re-encoded to scene\.mp4/);
-      await c.page.waitForSelector('[data-testid=edit-same]', { timeout: 60000 });
+      await c.page.waitForSelector('[data-same=true]', { timeout: 60000 });
       console.log('an MP4 in an encode folder under AppData is read');
     } finally { await c.stop(); }
   }
@@ -216,13 +215,13 @@ try {
     await Q.click('[data-testid=menu-edit]');
     await Q.waitForSelector('[data-testid=edit-encode]', { timeout: 30000 });
     assert.equal(await Q.textContent('[data-testid=edit-encode]'), 'Re-encode to MP4 (AV1)');
-    assert.match(await Q.textContent('[data-testid=edit-encode-offer]'), /with libsvtav1 \(AV1\).*Your scene\.webm is left as it is/s);
+    assert.match(await Q.getAttribute('[data-testid=edit-encode]', 'title'), /with libsvtav1, in software on the CPU,.*scene\.webm is not changed/);
     const t0 = Date.now();
     await Q.click('[data-testid=edit-encode]');
     await Q.waitForFunction(() => /was re-encoded to scene\.mp4 with libsvtav1/.test(document.querySelector('[data-testid=edit-note]')?.textContent ?? ''), null, { timeout: 120000 });
     console.log(`webm re-encoded in ${Date.now() - t0} ms (4 s 320x180, libsvtav1), facts and alignment included`);
-    await Q.waitForSelector('[data-testid=edit-same]', { timeout: 60000 });
-    assert.equal(await Q.isChecked('[data-testid=edit-apply]'), true, 'the scripts go onto the MP4 one to one');
+    await Q.waitForSelector('[data-same=true]', { timeout: 60000 });
+    assert.equal(await Q.getAttribute('[data-testid=edit-apply]', 'aria-pressed'), 'true', 'the scripts go onto the MP4 one to one');
     assert.equal(await Q.inputValue('[data-testid=edit-offset]'), '0');
     assert.match(await Q.textContent('[data-testid=edit-video]'), /29\.97/, 'the MP4 has a frame rate');
     assert.equal(await Q.getAttribute('[data-testid=edit-bean][data-name="scene.bean"]', 'data-match'), 'coarse', 'the bean matches the MP4 by length and frame rate before Save');

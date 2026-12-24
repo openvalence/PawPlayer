@@ -1,22 +1,26 @@
 // The library page over a made-up library, headless: the desktop app's commands are answered in the page, the pictures are
 // drawn there too. Both views, search and filters, the keyboard, favourites, ratings, lists, the selection and undo, the
-// info panel, saved views, the rows of the home, the frames under the pointer, what is kept, and 3000 items.
+// info panel, saved views, the rows of the home, the big picture, groups, the list layout, lists in their own order, statistics,
+// problems, the frames under the pointer of a short and a 20 min video, what is kept, and 3000 and 10000 items.
 // Run: npm run build && node e2e/library.e2e.mjs   (pictures go to e2e/.out/library-*.png)
 import { launch } from './guard.mjs';
 import { preview } from 'vite';
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildFixture } from './fixture.mjs';
 
 const OUT = fileURLToPath(new URL('.out/', import.meta.url));
 mkdirSync(OUT, { recursive: true });
-const server = await preview({ preview: { port: 4183, strictPort: true, host: '127.0.0.1' } });
+const server = await preview({ preview: { port: 0, host: '127.0.0.1' } });
 const browser = await launch({ args: ['--disable-gpu'] });
 const errors = [];
 
-/** Runs in the page before the app: window.__TAURI_INTERNALS__ with n items. */
-function fakeApp({ n, played }) {
+/** Runs in the page before the app: window.__TAURI_INTERNALS__ with n items. odd: some of them have something wrong; slow: ms a
+ *  scan takes, saying how far it is. */
+function fakeApp({ n, played, odd, slow }) {
   const rnd = (s) => () => { s = (Math.imul(s ^ (s >>> 15), 2246822507) + 0x9e3779b9) | 0; s ^= s >>> 13; return (s >>> 0) / 4294967296; };
   const A = ['Paper', 'Slow', 'Long', 'Copper', 'Low', 'Static', 'Winter', 'Red', 'Tin', 'Night', 'Soft', 'Fog', 'Velvet', 'Hollow', 'Glass'], B = ['Tigers', 'Orbit', 'Hallway', 'Season', 'Light', 'Garden', 'Coat', 'Dune', 'Roof', 'Market', 'Machine', 'Signal', 'Rope', 'Harbor', 'House'];
   const ART = ['Ember Lane', 'Kestrel', 'Moth & Co', 'Dray', 'Vantablue'], TAGS = ['Animated', 'Loop', 'Long', 'POV', 'Music', 'Short'];
@@ -30,12 +34,21 @@ function fakeApp({ n, played }) {
       key, path: `C:\\Library\\${i}.paw`, paths: [`C:\\Library\\${i}.paw`], kind: alone ? 'script' : i % 3 ? 'pack' : 'video', folder: 'C:\\Library',
       title: `${A[Math.floor(r() * 15)]} ${B[Math.floor(r() * 15)]}${n > 200 ? ` ${i}` : ''}`, names: [`${i}.mp4`], added: 1.76e12 - i * 3.6e6,
       artist: ART[Math.floor(r() * 5)], tags: TAGS.filter(() => r() < 0.3), characters: [],
-      video: alone ? null : { durationMs, fps: 30, fpsAvg: true, frames: Math.round(durationMs * 0.03) }, scripts: [script('bean', `${i}.bean`), script('funscript', `${i}.funscript`)],
+      video: alone ? null : { durationMs, fps: 30, fpsAvg: true, frames: Math.round(durationMs * 0.03), width: 1920, height: 1080 }, scripts: [script('bean', `${i}.bean`), script('funscript', `${i}.funscript`)],
       thumb: !alone, thumbId: alone ? null : String(i),
     };
   });
   const state = Object.fromEntries(items.slice(0, played).map((it, i) => [it.key, { played: 1.77e12 - i * 1e6, pos: (it.video ?? { durationMs: 1e5 }).durationMs * [0.42, 0.62, 0.2, 0.8, 0.35, 0.12][i % 6] }]));
   if (n) state['item:3'] = { ...state['item:3'], marks: [1000, 2000] };
+  const bare = [], offline = [];
+  if (odd) {
+    offline.push('D:\\Old');
+    bare.push('C:\\Library\\new\\Untitled.mp4', 'C:\\Library\\new\\Other.mkv');
+    Object.assign(items[20], { folder: 'D:\\Old', offline: true });
+    items[21].scripts = [{ kind: 'bean', name: '21.bean', error: 'not JSON' }];
+    items[22].scripts[0].fingerprint.durationMs += 9000;
+    for (const i of [23, 25]) { const one = { durationMs: 60000, frames: 1800 }; Object.assign(items[i].video, { size: 5e8, ...one }); Object.assign(items[i].scripts[0].fingerprint, one); } // the same video twice
+  }
   const PAL = [['#0b1026', '#2b3a8c', '#c2578a', '#ffd9a0'], ['#07141a', '#0f5c63', '#5fd3b0', '#f4f1c9'], ['#160a1f', '#5b1f78', '#ff5c8a', '#ffc46b'], ['#0a0d12', '#24405e', '#6fa8dc', '#f0e6d6'], ['#1a0c08', '#8a2f1c', '#f0803c', '#ffe3a8'], ['#0a1210', '#2f5d3a', '#a6c36f', '#f6edc8']];
   async function picture(id) { // soft lights in one palette
     const r = rnd(+id * 31 + 7), p = PAL[Math.floor(r() * 6)], c = new OffscreenCanvas(640, 360), g = c.getContext('2d');
@@ -43,30 +56,34 @@ function fakeApp({ n, played }) {
     for (let i = 0; i < 9; i++) { const x = r() * 640, y = r() * 360, R = 60 + r() * 230, f = g.createRadialGradient(x, y, 0, x, y, R); f.addColorStop(0, p[1 + Math.floor((i / 9) * 3)] + 'cc'); f.addColorStop(1, p[1] + '00'); g.fillStyle = f; g.fillRect(0, 0, 640, 360); }
     return (await c.convertToBlob({ type: 'image/jpeg', quality: 0.8 })).arrayBuffer();
   }
+  const drawn = {};
   window.fake = { saved: null, saves: 0, opened: [], file: 0 };
   const cmd = {
-    library_scan: () => ({ folders: n ? ['C:\\Library'] : [], offline: [], items }),
-    library_index: () => ({ state }),
+    library_scan: async () => { if (slow) await new Promise((ok) => setTimeout(ok, slow)); return { folders: [...(n ? ['C:\\Library'] : []), ...offline], offline, bare, items: structuredClone(items) }; }, // new objects, as IPC gives them
+    library_index: () => ({ state, scan: { found: 900, read: 120, of: 480 } }),
+    file_read: (a) => fetch(window.fake.url ? `${window.fake.url}/0-` : 'http://media.test/1', { headers: { range: `bytes=${a.start}-${a.end - 1}` } }).then((r) => r.arrayBuffer()),
     library_state: (a) => { window.fake.saved = JSON.parse(JSON.stringify(a.state)); window.fake.saves++; }, // as IPC sends it
-    thumb: (a) => picture(a.id),
+    thumb: (a) => { const id = n > 200 ? a.id % 40 : a.id; return drawn[id] ??= picture(id); }, // a large library has 40 pictures, so drawing them is no part of its times
     files: (a) => {
-      if (window.fake.file) return { files: [{ id: 1, name: 'clip.mp4', size: window.fake.file, url: 'http://media.test/1', path: a.paths[0] }], missing: [] };
-      window.fake.opened.push(a.paths);
+      if (window.fake.file) return { files: [{ id: 1, name: 'clip.mp4', size: window.fake.file, url: window.fake.url ?? 'http://media.test/1', path: a.paths[0] }], missing: [] };
+      if (a.subtitles) window.fake.opened.push(a.paths); // a card opened, not a frame of it taken
       throw new Error('no files here');
     },
   };
   window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: () => 0, invoke: async (name, a) => cmd[name]?.(a) ?? (name === 'launch' ? { files: [], missing: [] } : null) };
 }
 
-async function openApp({ n = 60, played = 7, w = 1600, h = 900, dpr = 1, kept = {} } = {}) {
+// most tests are of the grid, so its home is without the big picture unless one asks for the first launch's
+const PLAIN = { 'pawplayer.view': JSON.stringify({ home: { wall: { hero: false, rows: ['continue'] } } }) };
+async function openApp({ n = 60, played = 7, w = 1600, h = 900, dpr = 1, kept = PLAIN, odd = false, slow = 0, wait = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dpr });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript(fakeApp, { n, played });
+  await page.addInitScript(fakeApp, { n, played, odd, slow });
   await page.addInitScript((kept) => { for (const [k, v] of Object.entries(kept)) if (localStorage.getItem(k) === null) localStorage.setItem(k, v); }, kept);
-  await page.goto('http://127.0.0.1:4183/');
-  await page.waitForSelector(n ? '[data-testid=grid] [data-testid=card]' : '[data-testid=lib-empty]');
+  await page.goto(server.resolvedUrls.local[0]);
+  if (wait) await page.waitForSelector(n ? '[data-testid=grid] [data-testid=card]' : '[data-testid=lib-empty]');
   await page.evaluate(() => document.fonts.ready);
   return page;
 }
@@ -79,6 +96,15 @@ const keys = (page, where) => page.$$eval(`${T(where)} [data-testid=card]`, (l) 
 const settled = (page) => page.evaluate(async () => { for (let n = -1; n !== window.fake.saves;) { n = window.fake.saves; await new Promise((ok) => setTimeout(ok, 40)); } });
 const state = async (page, i) => { await settled(page); return page.evaluate((i) => window.fake.saved?.[`item:${i}`], i); };
 const within = (page, sel) => page.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }, sel);
+
+/** Every file the app asks for is `clip`, by ranges. */
+async function media(page, clip) {
+  await page.route('http://media.test/**', (r) => {
+    const [, a, b] = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range ?? '') ?? [0, 0, ''], end = b ? +b : clip.length - 1;
+    return r.fulfill({ status: 206, body: clip.subarray(+a, end + 1), headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'content-range': `bytes ${a}-${end}/${clip.length}` } });
+  });
+  await page.evaluate((size) => { window.fake.file = size; }, clip.length);
+}
 
 try {
   // ---- first run ----
@@ -136,7 +162,6 @@ try {
   assert.ok(await total(page) < 60);
   assert.equal(await page.locator('[data-testid=recent]').count(), 0, 'a filter shows only what matches');
   await page.click('[data-testid=lib-tag-on] button');
-  await page.click('[data-testid=lib-filter]');
   await page.check('text=Favourites');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=grid] [data-testid=card]').length === 1);
   await page.click('[data-testid=lib-tag-on] button');
@@ -184,7 +209,7 @@ try {
   }));
 
   // ---- a rating, a list and a mark on one item, each undone ----
-  page = await openApp({ kept: { 'pawplayer.view': '{"view":"wall","size":300,"sort":"added"}' } }); // as 0.2 kept it
+  page = await openApp({ kept: { 'pawplayer.view': '{"view":"wall","size":300,"sort":"added","home":{"wall":{"hero":false,"rows":["continue"]},"shelves":{"hero":true,"rows":["continue","new"]}}}' } }); // as the version before kept it
   await page.focus(G(9));
   await page.keyboard.press('4');
   assert.equal(await page.textContent(`${G(9)} ${T('card-stars')}`), '4');
@@ -264,7 +289,7 @@ try {
   await page.selectOption(T('lib-sort'), 'added');
 
   // ---- a saved view: search, filters, sort and layout as a tab ----
-  assert.equal(await page.locator(T('tabs')).count(), 0);
+  assert.equal(await page.locator(T('tab')).count(), 0);
   assert.equal(await page.locator(T('save-view')).count(), 0, 'nothing to save');
   await page.click(T('lib-filter'));
   await page.selectOption(T('lib-stars'), '3');
@@ -328,7 +353,7 @@ try {
   assert.equal(await page.locator(T('unplayed')).count(), 1, 'rows are kept');
   await page.click(T('tab'), { button: 'right' });
   await page.click(T('tab-delete'));
-  assert.deepEqual([await page.locator(T('tabs')).count(), await page.locator(T('view:Mine')).count()], [0, 0]);
+  assert.deepEqual([await page.locator(T('tab')).count(), await page.locator(T('view:Mine')).count()], [0, 0]);
   await page.keyboard.press('Control+z');
   assert.equal(await page.locator(T('tab')).count(), 1);
   await page.click('.scroll', { button: 'right', position: { x: 4, y: 300 } });
@@ -362,7 +387,7 @@ try {
   await page.click(`${T('info')} .x`);
   assert.equal((await state(page, 2)).lists, undefined);
   await page.click(`${T('info')} button:text-is("Moth & Co")`);
-  assert.equal(await page.textContent(`${T('lib-tag-on')}`), 'Moth & Co×');
+  assert.equal(await page.textContent(`${T('lib-tag-on')}`), 'Moth & Co');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator(T('info')).count(), 0);
   assert.ok(await total(page) < 60, 'Esc closed the panel, not the filter');
@@ -371,11 +396,7 @@ try {
   // ---- the frames of a local video under the pointer: one video, gone when the pointer leaves ----
   page = await openApp();
   const clip = (await buildFixture()).video;
-  await page.route('http://media.test/**', (r) => {
-    const [, a, b] = /bytes=(\d+)-(\d*)/.exec(r.request().headers().range ?? '') ?? [0, 0, ''], end = b ? +b : clip.length - 1;
-    return r.fulfill({ status: 206, body: clip.subarray(+a, end + 1), headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'content-range': `bytes ${a}-${end}/${clip.length}` } });
-  });
-  await page.evaluate((size) => { window.fake.file = size; }, clip.length);
+  await media(page, clip);
   const box = await page.locator(G(3)).boundingBox(), film = `${G(3)} video`;
   await page.mouse.move(box.x + 20, box.y + 60);
   await page.waitForSelector(`${film}.on`);
@@ -395,9 +416,220 @@ try {
   assert.deepEqual(await page.evaluate(() => Object.entries(window.fake.saved).filter(([k]) => k.startsWith('video:clip.mp4')).map(([, st]) => st.plays)), [1]);
   await page.context().close();
 
+  // ---- the first launch: the big picture, and its strip as a seek bar ----
+  page = await openApp({ kept: {} });
+  await page.waitForSelector(T('hero'));
+  assert.equal(await page.textContent(T('hero-title')), await page.textContent(`${G(0)} .t`), 'the item played last');
+  assert.equal(await page.locator(`${T('recent')} ${T('card')}`).count(), 6, 'and it is not in the row under it again');
+  await shot(page, 'hero');
+  await page.selectOption(T('hero-script'), '0.funscript');
+  assert.equal((await state(page, 0)).pick, '0.funscript');
+  await media(page, clip);
+  const bar = await page.locator(T('hero-strip')).boundingBox();
+  await page.mouse.move(bar.x + bar.width * 0.7, bar.y + bar.height - 10, { steps: 4 });
+  await page.waitForSelector(`${T('hero')} video.on`); // the frame there
+  await page.mouse.move(5, 400);
+  await page.waitForFunction(() => !document.querySelector('[data-testid=hero] video'));
+  await page.click(T('hero-over'));
+  await page.waitForFunction(() => { const v = document.querySelector('video.film'); return v && !v.paused && v.currentTime > 0.6; });
+  await page.keyboard.press('Escape');
+  const log = await page.evaluate(() => JSON.parse(localStorage.getItem('pawplayer.watched')));
+  assert.ok(Object.values(log.items)[0] >= 500 && Object.keys(log.days).length === 1 && log.since > 0, `the time it played is counted: ${JSON.stringify(log)}`);
+  await page.click(T('tab-stats'));
+  await page.waitForSelector(T('stats-page'));
+  assert.match(await page.textContent(T('stats-total')), /^\d+ s$/);
+  // it can be forgotten: one press asks, the next does it
+  await page.click(T('stats-clear'));
+  assert.equal(await page.textContent(T('stats-clear')), 'Press again to clear');
+  await page.click(T('stats-clear'));
+  await page.waitForSelector(T('stats-clear'), { state: 'detached' });
+  assert.equal(await page.evaluate(() => localStorage.getItem('pawplayer.watched')), null);
+  assert.equal(await page.textContent(T('stats-total')), '0 s');
+  await page.context().close();
+
+  // ---- the search: typed from anywhere, marked, words that are filters, their list, the chips ----
+  page = await openApp();
+  await page.keyboard.type('garden');
+  assert.deepEqual([await page.inputValue(T('lib-q')), await page.evaluate(() => document.activeElement.dataset.testid)], ['garden', 'lib-q']);
+  assert.ok(await page.$$eval(`${T('grid')} mark`, (l) => l.length > 0 && l.every((m) => m.textContent === 'Garden')), 'what matched is marked');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.inputValue(T('lib-q')), '');
+  await page.keyboard.type('loop');
+  await page.click(`${T('lib-hit')}:has-text("Loop")`);
+  assert.deepEqual([await page.textContent(T('lib-tag-on')), await page.inputValue(T('lib-q'))], ['Loop', ''], 'the tag that has the word, by one press');
+  const looped = await total(page);
+  await page.click(T('lib-q'));
+  await page.keyboard.type('artist:ke');
+  assert.equal(await page.locator(`${T('lib-offers')} [role=option]`).count(), 1);
+  assert.equal(await total(page), looped, 'a word not finished narrows nothing');
+  await shot(page, 'offers');
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await page.locator(T('lib-tag-on')).allTextContents(), ['Loop', 'Kestrel']);
+  assert.ok(await total(page) < looped);
+  await page.keyboard.type('stars:');
+  assert.equal(await page.locator(T('lib-offers')).count(), 0, 'nothing is rated, so no rating is offered');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  assert.deepEqual(await page.locator(T('lib-tag-on')).allTextContents(), ['Loop'], 'Backspace takes the last chip');
+  await page.click(T('lib-clear'));
+  assert.equal(await total(page), 60);
+  await page.keyboard.type('zzz');
+  await page.click(T('lib-reset'));
+  assert.equal(await total(page), 60);
+
+  // ---- groups: headings that stay at the top, and a way to another group ----
+  await page.selectOption(T('lib-group'), 'artist');
+  const names = () => page.$$eval(`${T('group')} select`, (l) => l.map((x) => x.value)), groupTop = () => page.evaluate(() => { const at = document.querySelector('.scroll').getBoundingClientRect().top; return [...document.querySelectorAll('[data-testid=group]')].map((g) => [g.querySelector('select').value, g.getBoundingClientRect().top - at]).find(([, y]) => Math.abs(y) < 1)?.[0]; });
+  assert.equal((await names())[0], 'Dray');
+  assert.equal(await total(page), 60);
+  await page.selectOption(`${T('group')} select`, 'Kestrel');
+  await page.waitForTimeout(60);
+  assert.equal(await groupTop(), 'Kestrel');
+  await page.evaluate(() => { document.querySelector('.scroll').scrollTop += 150; });
+  await page.waitForTimeout(60);
+  assert.equal(await groupTop(), 'Kestrel', 'its heading stays while its cards pass');
+  await shot(page, 'groups');
+  await page.evaluate(() => { document.querySelector('.scroll').scrollTop = 0; });
+  await page.selectOption(T('lib-group'), 'month');
+  assert.match((await names())[0], /2025/);
+  await page.selectOption(T('lib-group'), '');
+
+  // ---- the list layout: its headings sort ----
+  await page.click(T('view-list'));
+  assert.equal(await page.locator(`${T('grid')} ${T('card')}`).first().evaluate((c) => c.offsetHeight), 36);
+  await page.click(T('col-length'));
+  const lengths = () => page.$$eval(`${T('grid')} .length`, (l) => l.map((x) => x.textContent.trim().split(':').reduce((a, b) => a * 60 + +b, 0)));
+  const down = await lengths();
+  assert.ok(down.every((x, i) => !i || x <= down[i - 1]), 'the longest first');
+  await page.click(T('col-length'));
+  const up = await lengths();
+  assert.ok(up.every((x, i) => !i || x >= up[i - 1]), 'then the shortest');
+  await page.focus(`${T('grid')} ${T('card')}`);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('5');
+  assert.equal(await page.evaluate(() => document.activeElement.querySelector('.stars').textContent.trim()), '5', 'the keys work on a line too');
+  await shot(page, 'list');
+  await page.reload();
+  await page.waitForSelector(T('columns'));
+  await page.context().close();
+
+  // ---- lists: made, put in order by a drag and by the keyboard, renamed, kept when empty, deleted, each undone ----
+  page = await openApp();
+  await page.click(T('tab-lists'));
+  await page.click(T('list-new'));
+  await page.fill(T('name'), 'Evening');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.textContent(T('list-name')), 'Evening', 'an empty list opens');
+  await page.click(T('tab-home'));
+  for (const i of [2, 5, 3, 7]) await page.click(G(i), { modifiers: ['Control'] });
+  await page.click(T('sel-list'));
+  await page.click(T('list-line'));
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.focus(G(9));
+  await page.keyboard.press('l');
+  await page.click(T('list-line'));
+  await page.keyboard.press('Escape');
+  await page.click(T('tab-lists'));
+  await shot(page, 'lists');
+  await page.click(T('list'));
+  assert.deepEqual(await keys(page, 'grid'), [2, 3, 5, 7, 9], 'what is added goes to the end');
+  const a = await page.locator(G(9)).boundingBox(), b = await page.locator(G(3)).boundingBox();
+  await page.mouse.move(a.x + 60, a.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 20, b.y + 60, { steps: 8 });
+  await page.waitForSelector(T('drop-mark'));
+  await shot(page, 'drag');
+  await page.mouse.up();
+  assert.deepEqual(await keys(page, 'grid'), [2, 9, 3, 5, 7], 'dragged before another');
+  await page.waitForTimeout(50);
+  assert.equal(await page.evaluate(() => window.fake.opened.length), 0, 'the drop opened nothing');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await keys(page, 'grid'), [2, 3, 5, 7, 9]);
+  await page.focus(G(3));
+  await page.keyboard.press('Alt+ArrowLeft');
+  await page.keyboard.press('Alt+ArrowLeft');
+  assert.deepEqual([await keys(page, 'grid'), await page.evaluate(() => document.activeElement.dataset.key)], [[3, 2, 5, 7, 9], 'item:3']);
+  await shot(page, 'one-list');
+  await page.click(T('list-menu'));
+  await page.click(T('list-rename'));
+  await page.fill(T('name'), 'Night');
+  await page.keyboard.press('Enter');
+  assert.deepEqual([await page.textContent(T('list-name')), await keys(page, 'grid'), (await state(page, 5)).lists], ['Night', [3, 2, 5, 7, 9], ['Night']]);
+  await page.click(T('list-play'));
+  await page.waitForFunction(() => window.fake.opened.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.fake.opened[0]), ['C:\\Library\\3.paw'], 'Play starts with the first');
+  await page.waitForSelector(T('list-head'));
+  await page.click(`${T('alert')} button`);
+  await page.click(T('list-menu'));
+  await page.click(T('list-delete'));
+  assert.equal(await page.locator(T('list')).count(), 0);
+  assert.equal((await state(page, 5))?.lists, undefined);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await page.$$eval(T('list'), (l) => l.map((x) => x.dataset.name)), ['Night']);
+  await page.reload();
+  await page.click(T('tab-lists'));
+  await page.click(T('list'));
+  assert.equal(await page.textContent(T('list-name')), 'Night', 'a list and its order are kept');
+  await page.context().close();
+
+  // ---- what is wrong, in one place; a scan that says how far it is ----
+  page = await openApp({ odd: true });
+  assert.equal(await page.textContent(`${T('tab-problems')} b`), '3', 'an offline folder, a file that cannot be read, a bean for another video');
+  await page.click(T('tab-problems'));
+  await page.waitForSelector(T('problems'));
+  assert.deepEqual(await page.$$eval(T('problem'), (l) => l.map((x) => [x.dataset.id, +x.querySelector('h3 b').textContent])), [['offline', 1], ['error', 1], ['match', 1], ['alone', 3], ['twice', 2], ['bare', 2]]);
+  await shot(page, 'problems');
+  await page.click(`${T('problem')}[data-id=match] button:text-is("Info")`);
+  assert.ok(await page.isVisible(T('info')));
+  await page.context().close();
+  page = await openApp({ slow: 1500, wait: false });
+  await page.waitForFunction(() => /120 of 480/.test(document.querySelector('[data-testid=scan-progress]')?.textContent));
+  await shot(page, 'scanning');
+  await page.waitForSelector(G(0));
+  await page.context().close();
+
+  // ---- the frames of a 20 min video: each is there within a blink, since they are the keyframes ----
+  const long = `${OUT}long20.mp4`, half = `${OUT}half.mp4`, ff = (...x) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...x], { windowsHide: true });
+  if (!existsSync(long)) {
+    ff('-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=30', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-cpu-used', '8', '-row-mt', '1', '-b:v', '1M', '-g', '240', half);
+    ff('-stream_loop', '39', '-i', half, '-c', 'copy', '-movflags', '+faststart', long);
+  }
+  const size = statSync(long).size, files = createServer((q, r) => { // a file by ranges, as the app's own server gives it
+    const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? ''), from = m ? +m[1] : 0, to = Math.min(size - 1, m?.[2] ? +m[2] : size - 1);
+    r.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'range', 'content-length': to - from + 1, 'content-range': `bytes ${from}-${to}/${size}` });
+    if (q.method === 'OPTIONS') { r.end(); return; }
+    const st = createReadStream(long, { start: from, end: to });
+    r.on('close', () => st.destroy());
+    st.pipe(r);
+  });
+  await new Promise((ok) => files.listen(0, '127.0.0.1', ok));
+  page = await openApp();
+  await page.evaluate(([size, url]) => Object.assign(window.fake, { file: size, url }), [size, `http://127.0.0.1:${files.address().port}`]);
+  const wide = await page.locator(G(3)).boundingBox(), t1 = Date.now();
+  await page.mouse.move(wide.x + 20, wide.y + 60);
+  await page.waitForSelector(`${G(3)} video.on`);
+  const firstFrame = Date.now() - t1, took = await page.evaluate(async ([s, w]) => {
+    const card = document.querySelector(s), v = card.querySelector('video'), r = card.getBoundingClientRect(), out = [];
+    for (const u of [0.31, 0.52, 0.93, 0.12, 0.74, 0.45, 0.83, 0.22]) {
+      const t = performance.now(), there = new Promise((ok) => v.addEventListener('seeked', ok, { once: true }));
+      card.dispatchEvent(new PointerEvent('pointermove', { clientX: r.left + r.width * u, clientY: r.top + 40, bubbles: true }));
+      await there;
+      out.push([Math.round(performance.now() - t), Math.abs(v.currentTime / v.duration - u)]);
+    }
+    return out;
+  }, [G(3)]);
+  console.log(`frames of a 20 min 720p video under the pointer: the first after ${firstFrame} ms, then ${took.map(([ms]) => ms).join(', ')} ms`);
+  assert.ok(took.map(([ms]) => ms).sort((x, y) => x - y)[4] < 60, 'a frame is there at once');
+  assert.ok(took.every(([, off]) => off < 0.01), 'and it is the one at that place');
+  await page.context().close();
+  files.close();
+
+
   // ---- 480 px wide, and at every interface size: nothing runs off the side ----
   await Promise.all([[480, 100], [480, 125], [1280, 90], [1280, 125]].map(async ([w, scale]) => {
-    const p = await openApp({ w, h: 700, kept: { 'pawplayer.prefs': JSON.stringify({ look: { scale } }) } });
+    const p = await openApp({ w, h: 700, kept: { ...PLAIN, 'pawplayer.prefs': JSON.stringify({ look: { scale } }) } });
     await p.focus(G(0));
     await p.keyboard.press('Control+Enter');
     const fits = async (what, sel) => { await p.waitForSelector(sel); assert.ok(await within(p, sel), `${what} at ${w}, ${scale}%`); };
@@ -419,9 +651,10 @@ try {
     await p.context().close();
   }));
 
-  // ---- 3000 items: only the cards on screen are drawn, and a scroll through them keeps up ----
+  // ---- 3000 items, and 10000: only the cards on screen are drawn, and a scroll through them keeps up ----
+  for (const n of [3000, 10000]) {
   const t0 = Date.now();
-  page = await openApp({ n: 3000 });
+  page = await openApp({ n });
   const opened = Date.now() - t0;
   assert.ok(await count(page) < 80, `${await count(page)} cards drawn`);
   const frames = await page.evaluate(() => new Promise((ok) => {
@@ -432,8 +665,10 @@ try {
   const ms = (p) => frames[Math.floor(frames.length * p)].toFixed(1);
   const rated = await page.evaluate(async () => { const c = document.querySelector('[data-testid=grid] [data-testid=card]'), t = performance.now(); c.dispatchEvent(new KeyboardEvent('keydown', { key: '4', bubbles: true })); await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); return performance.now() - t; });
   const typed = await page.evaluate(async () => { const q = document.querySelector('[data-testid=lib-q]'), t = performance.now(); q.value = 'garden'; q.dispatchEvent(new Event('input', { bubbles: true })); await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); return performance.now() - t; });
-  console.log(`3000 items: open ${opened} ms, scroll frame median ${ms(0.5)} ms, p95 ${ms(0.95)} ms, worst ${ms(0.999)} ms; a rating ${rated.toFixed(0)} ms, a search ${typed.toFixed(0)} ms`);
+  console.log(`${n} items: open ${opened} ms, scroll frame median ${ms(0.5)} ms, p95 ${ms(0.95)} ms, worst ${ms(0.999)} ms; a rating ${rated.toFixed(0)} ms, a search ${typed.toFixed(0)} ms`);
   assert.ok(ms(0.5) < 20, 'the scroll keeps up');
+  await page.context().close();
+  }
   assert.deepEqual(errors, []);
   console.log('library e2e ok');
 } finally {

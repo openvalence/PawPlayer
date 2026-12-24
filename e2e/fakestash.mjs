@@ -6,7 +6,7 @@
 // badStream scene that does not decode either, and `hasDelay` (ms) to hold mode has answers; `stopped` counts the
 // plugin runs whose request went before the answer. The tag write-back's calls (findScene, the name lookups by alias,
 // tagCreate, studioCreate, performerCreate and sceneUpdate) work on the scenes given, and every mutation is recorded in
-// `mutations` as {op, input}.
+// `mutations` as {op, input}. `down = true` drops every connection, as a Stash that is not running does.
 import { createServer } from 'node:http';
 
 export const TAG_ID = '7';
@@ -15,8 +15,8 @@ export const TAG_ID = '7';
  *  pluginFiles: {sceneId: files, or a string the plugin fails with}; funscripts: {sceneId: text}; video: the bytes /stream
  *  serves, except for a badStream scene, which gets bytes no browser decodes; frag: the fragmented MP4 /stream.mp4 sends.
  *  known: {tag, studio, performer}: names Stash has that no scene uses. */
-export async function startFakeStash({ apiKey = 'test-key', scenes, pluginFiles = {}, funscripts = {}, video, frag, tag = 'Paw', port = 0, known = {} }) {
-  const fake = { requests: [], plugin: true, transcode: true, hasDelay: 0, stopped: 0, mutations: [] };
+export async function startFakeStash({ apiKey = 'test-key', scenes, pluginFiles = {}, funscripts = {}, video, frag, tag = 'Paw', port = 0, known = {}, screenshot = null }) {
+  const fake = { requests: [], plugin: true, transcode: true, down: false, hasDelay: 0, stopped: 0, mutations: [] };
   // Stash's tags, studios and performers: lowercase name -> {id, name}
   const reg = { tag: new Map([[tag.toLowerCase(), { id: TAG_ID, name: tag }]]), studio: new Map(), performer: new Map() };
   let next = 1000;
@@ -69,12 +69,15 @@ export async function startFakeStash({ apiKey = 'test-key', scenes, pluginFiles 
       }
       return { data };
     }
+    if (/query Names/.test(query)) { const all = (k) => [...reg[k].values()].sort((a, b) => a.name.localeCompare(b.name)); return { data: { findTags: { tags: all('tag') }, findStudios: { studios: all('studio') }, findPerformers: { performers: all('performer') } } }; }
     if (/findTags/.test(query)) return { data: { findTags: { tags: variables.name === tag ? [{ id: TAG_ID }] : [] } } };
     if (/findScenes/.test(query)) {
       const f = variables.filter ?? {}, sf = variables.scene_filter ?? {}, q = (f.q ?? '').toLowerCase();
-      let list = scenes.filter((s) => !sf.tags || (sf.tags.modifier === 'INCLUDES' && sf.tags.value.includes(TAG_ID) && s.tags?.includes(tag)));
+      const on = (kind, c, names) => !c || c.value[c.modifier === 'INCLUDES_ALL' ? 'every' : 'some']((id) => (names ?? []).includes(byId(kind, id)?.name));
+      let list = scenes.filter((s) => on('tag', sf.tags, s.tags) && on('studio', sf.studios, [s.studio]) && on('performer', sf.performers, s.performers) && (!sf.interactive || s.interactive) && (!sf.play_count || !s.play_count));
       if (q) list = list.filter((s) => `${s.title} ${s.files[0]?.basename}`.toLowerCase().includes(q));
-      if (f.sort === 'title') list = [...list].sort((a, b) => a.title.localeCompare(b.title) * (f.direction === 'DESC' ? -1 : 1));
+      const by = { title: (a, b) => a.title.localeCompare(b.title), duration: (a, b) => a.files[0].duration - b.files[0].duration }[f.sort];
+      if (by) list = [...list].sort((a, b) => by(a, b) * (f.direction === 'DESC' ? -1 : 1));
       const per = f.per_page ?? 25, page = f.page ?? 1;
       const out = per === -1 ? list : list.slice((page - 1) * per, page * per);
       return { data: { findScenes: { count: list.length, scenes: out.map(({ tags, badStream, performers, studio, ...s }) => ({ ...s, tags: (tags ?? []).map((name) => ({ name })), studio: studio ? { name: studio } : null, performers: (performers ?? []).map((name) => ({ name })), created_at: '2026-12-01T12:00:00Z' })) } } };
@@ -85,6 +88,7 @@ export async function startFakeStash({ apiKey = 'test-key', scenes, pluginFiles 
 
   const server = createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
+    if (fake.down) return req.socket.destroy();
     let body = '';
     for await (const c of req) body += c;
     fake.requests.push({ method: req.method, path: u.pathname, query: Object.fromEntries(u.searchParams), headers: req.headers, body: body ? JSON.parse(body) : null });
@@ -98,13 +102,14 @@ export async function startFakeStash({ apiKey = 'test-key', scenes, pluginFiles 
       const q = JSON.parse(body);
       if (fake.hasDelay && q.variables?.args?.mode === 'has') {
         let gone = false;
-        res.on('close', () => { gone = !res.writableFinished; });
+        res.on('close', () => { gone = !res.writableFinished; if (gone) fake.stopped++; });
         await new Promise((ok) => setTimeout(ok, fake.hasDelay));
-        if (gone) { fake.stopped++; return; } // the player stopped asking; Stash would kill the plugin here
+        if (gone) return; // the player stopped asking; Stash would kill the plugin here
       }
       return json(res, 200, graphql(q));
     }
-    if (/^\/scene\/\d+\/screenshot$/.test(u.pathname)) { // a 1x1 PNG
+    if (/^\/scene\/\d+\/screenshot$/.test(u.pathname)) { // a 1x1 PNG, or the JPEG screenshot(id) gives
+      if (screenshot) { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(screenshot(+u.pathname.split('/')[2])); }
       res.writeHead(200, { 'Content-Type': 'image/png' });
       return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
     }
@@ -143,7 +148,7 @@ export async function startFakeStash({ apiKey = 'test-key', scenes, pluginFiles 
  *  an untagged 23.976 fps film (Stash says 23.98) whose direct stream the browser cannot play, with a 24000/1001 bean; and
  *  26 untagged fillers, the plugin failing on the last one. 30 scenes, so the full list has two pages. */
 export function fakeLibrary(fx) {
-  const file = (basename) => ({ basename, duration: 4.004, frame_rate: 29.97, size: fx.video.length });
+  const file = (basename) => ({ basename, duration: 4.004, frame_rate: 29.97, size: fx.video.length, width: 320, height: 180 });
   const scenes = [
     { id: '1', title: 'Fixture clip', tags: ['Paw', 'Test pattern'], studio: 'Fixture Studio', performers: ['Fixture Fox'], interactive: true, files: [file('clip.mp4')] },
     { id: '2', title: 'Funscript only', tags: ['Paw'], interactive: true, files: [file('other.mp4')] },
@@ -166,11 +171,21 @@ export function fakeLibrary(fx) {
 
 /** Opens or closes the Stash panel: on the library its button is in the Sources list, on the player it is the / key. */
 export async function stashPanel(page) {
-  if (await page.evaluate(() => document.querySelector('main.screen').checkVisibility())) {
+  if (await page.isVisible('[data-testid=stash]')) return page.click('[data-testid=stash-close]');
+  if (await page.evaluate(() => document.querySelector('main.screen:not(.mini)')?.checkVisibility())) {
     return page.keyboard.press('/');
   }
   if (await page.isVisible('[data-testid=lib-sources]')) await page.click('[data-testid=lib-sources]');
   await page.click('[data-testid=stash-open]');
+}
+/** Gives the Stash panel an address and a key and waits until it says it is connected and lists the scenes. */
+export async function connectStash(page, url, key = 'test-key') {
+  if (!(await page.isVisible('#stash-url'))) await page.click('[data-testid=stash-conn]');
+  await page.fill('#stash-url', url);
+  await page.fill('#stash-key', key);
+  await page.click('[data-testid=stash-connect]');
+  await page.waitForFunction((u) => document.querySelector('[data-testid=stash-conn]')?.dataset.state === 'ok' && document.querySelector('[data-testid=stash-conn]').textContent.includes(u), new URL(url).host);
+  if (await page.isVisible('[data-testid=stash-list]')) await page.click('[data-testid=stash-list]');
 }
 /** The video loaded and paused at the start: one that opens plays by itself. */
 export const still = async (page) => {

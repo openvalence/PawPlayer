@@ -95,12 +95,44 @@ function draw(key, seed) {
   h = Math.imul(h ^ (h >>> 15), 2246822507);
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
-/** The sorts as the page lists them. Name goes A to Z; the rest newest, longest, best or fastest first. */
-export const SORTS = { added: 'Date added', name: 'Name', length: 'Length', played: 'Last played', plays: 'Times played', stars: 'Rating', speed: 'Average speed', random: 'Random' };
+/** The sorts as the page lists them. Names go A to Z; the rest newest, longest, best or fastest first. hand is a list's own order. */
+export const SORTS = { hand: 'List order', added: 'Date added', name: 'Name', artist: 'Artist', length: 'Length', played: 'Last played', plays: 'Times played', stars: 'Rating', speed: 'Average speed', random: 'Random' };
 const BY = {
   added: (r) => r.item.added, length: (r) => r.card.length, played: (r) => r.st?.played, plays: (r) => r.st?.plays,
   stars: (r) => r.st?.stars, speed: (r) => r.card.speed, random: (r, seed) => draw(r.item.key, seed),
 };
+
+/** Sorted from A or from the first on, so its arrow points up at rest. */
+export const upward = (sort) => sort === 'name' || sort === 'artist' || sort === 'hand';
+
+// ---- groups: what the grid can be parted by ----
+export const GROUPS = { '': 'No groups', artist: 'By artist', tag: 'By tag', folder: 'By folder', stars: 'By rating', length: 'By length', month: 'By month added' };
+const LENGTHS = [[5, 'Under 5 minutes'], [15, '5 to 15 minutes'], [30, '15 to 30 minutes'], [60, '30 to 60 minutes'], [Infinity, 'An hour or longer']];
+/** The folder an item is in, from the library's folder on: "Library/Loops" for C:/Library/Loops/a.paw. */
+export function folderOf(item) {
+  if (item.kind === 'stash') return 'Stash';
+  if (!item.path || !item.folder) return '';
+  const sep = item.path.includes('\\') ? '\\' : '/', root = item.folder.replace(/[\\/]+$/, ''), up = root.lastIndexOf(sep);
+  return item.path.slice(up + 1, Math.max(item.path.lastIndexOf(sep), root.length)) || root;
+}
+const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
+// for each: the groups a row is in, [[order, name]]; order null is the group of those with none, last
+const IN = {
+  artist: ({ card }) => [card.artist ? [card.artist.toLowerCase(), card.artist] : [null, 'No artist']],
+  tag: ({ card }) => (card.tags.length ? card.tags.map((t) => [t.toLowerCase(), t]) : [[null, 'No tag']]),
+  folder: ({ item }) => { const f = folderOf(item); return [f ? [f.toLowerCase(), f] : [null, 'No folder']]; },
+  stars: ({ card }) => [card.stars ? [-card.stars, `Rated ${card.stars}`] : [null, 'Not rated']],
+  length: ({ card }) => { const i = LENGTHS.findIndex(([m]) => card.length < m * 60000); return [card.length ? [i, LENGTHS[i][1]] : [null, 'Length not known']]; },
+  month: ({ item }) => { if (!item.added) return [[null, 'Date not known']]; const d = new Date(item.added); return [[-(d.getFullYear() * 12 + d.getMonth()), month.format(d)]]; },
+};
+/** Sorted rows parted by a key of GROUPS, each group in their order: [{name, rows}]. A row with several tags is in each one's
+ *  group. '' is one group with no name. */
+export function groupsOf(rows, by) {
+  if (!IN[by]) return [{ name: '', rows }];
+  const all = new Map();
+  for (const r of rows) for (const [at, name] of IN[by](r)) { let g = all.get(at); if (!g) all.set(at, g = { at, name, rows: [] }); g.rows.push(r); }
+  return [...all.values()].sort((a, b) => (a.at === b.at ? 0 : a.at === null ? 1 : b.at === null ? -1 : typeof a.at === 'number' ? a.at - b.at : abc.compare(a.at, b.at)));
+}
 
 /** The items as {item, st, card}. A card is made again only when its item or what is kept of it is another object. */
 const made = new WeakMap();
@@ -112,19 +144,24 @@ export const deckOf = (items, state) => items.map((item) => {
 });
 
 const has = (list, x) => (list ?? []).some((y) => y.toLowerCase() === x.toLowerCase());
-/** What of a deck (deckOf) matches, sorted. q matches every word anywhere in haystack(item); source is 'folder' or
- *  'stash', kind a key of KINDS, axis an axis name, video 'with' or 'without', tags a list the item has every one of,
- *  artist and character a name it has, all ignoring case; '' and [] are any. fav: only favourites; watched: a key of
- *  WATCHED; stars: rated that or more; list: in the list of that name. sort: a key of SORTS, rev: the other way round,
- *  seed: which random order. What has no value to sort by is last either way. */
-export function sift(deck, { q = '', sort = 'name', rev = false, seed = 1, source: src = '', kind = '', axis = '', video = '', tags = [], artist = '', character = '', fav = false, watched = '', stars = 0, list = '' } = {}) {
+/** What of a deck (deckOf) matches. q matches every word anywhere in haystack(item); source is 'folder' or 'stash', kind a
+ *  key of KINDS, axis an axis name, video 'with' or 'without', tags a list the item has every one of, artist and character
+ *  a name it has, all ignoring case; '' and [] are any. fav: only favourites; watched: a key of WATCHED; stars: rated that
+ *  or more; list: in the list of that name. */
+export function matching(deck, { q = '', source: src = '', kind = '', axis = '', video = '', tags = [], artist = '', character = '', fav = false, watched = '', stars = 0, list = '' } = {}) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const hits = deck.filter(({ item, st, card }) => words.every((w) => haystack(item).includes(w))
+  return deck.filter(({ item, st, card }) => words.every((w) => haystack(item).includes(w))
     && (!src || source(item) === src) && (!kind || item.kind === kind) && (!axis || card.axes.includes(axis))
     && (!fav || st?.fav) && (!watched || watchedOf(st, card.length).includes(watched)) && card.stars >= stars && (!list || st?.lists?.includes(list))
     && (!video || (hasVideo(item) ? 'with' : 'without') === video)
     && tags.every((t) => has(item.tags, t)) && (!artist || has([item.artist ?? ''], artist)) && (!character || has(item.characters, character)));
-  const by = BY[sort], way = rev ? -1 : 1;
+}
+/** What matches (above), sorted. sort: a key of SORTS, rev: the other way round, seed: which random order, order: a Map of key
+ *  to place for sort 'hand'. What has no value to sort by is last either way. */
+export function sift(deck, { sort = 'name', rev = false, seed = 1, order = null, ...o } = {}) {
+  const hits = matching(deck, o), by = BY[sort], way = rev ? -1 : 1;
+  if (sort === 'hand' && order) { const at = (r) => order.get(r.item.key) ?? Infinity; return hits.sort((a, b) => way * ((at(a) === at(b) ? 0 : at(a) - at(b)) || (b.item.added ?? 0) - (a.item.added ?? 0) || byName(a, b))); }
+  if (sort === 'artist') return hits.sort((a, b) => (!a.card.artist || !b.card.artist ? !a.card.artist - !b.card.artist : way * abc.compare(a.card.artist, b.card.artist)) || byName(a, b));
   if (!by) return hits.sort((a, b) => way * byName(a, b));
   const v = new Map(hits.map((r) => [r, by(r, seed) || null]));
   return hits.sort((a, b) => { const x = v.get(a), y = v.get(b); return x === y ? byName(a, b) : x === null ? 1 : y === null ? -1 : way * (y - x); });
@@ -182,8 +219,24 @@ export const MARK = { seen: { seen: true, pos: 0 }, unseen: { seen: false, pos: 
 const LOCAL = 'pawplayer.library', OLD_PICKS = 'pawplayer.picks';
 const read = (k) => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch { return {}; } };
 
-/** The folders and items as they are now: {folders, items}. On the desktop the scan runs (in Rust, off the UI thread). */
+/** The folders and items as they are now: {folders, offline, items, bare: the videos with no script}. On the desktop the scan
+ *  runs (in Rust, off the UI thread). */
 export const loadLibrary = async () => (scans ? invoke('library_scan') : { folders: [], items: [] });
+/** How far the scan that runs is: {found, read, of}, files found, and packs and scripts read of those that have to be. */
+export const scanProgress = async () => (scans ? (await invoke('library_index')).scan ?? null : null);
+
+const same = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const k = Object.keys(a);
+  return k.length === Object.keys(b).length && k.every((x) => same(a[x], b[x]));
+};
+/** The items of a new scan, each the old object when nothing about it changed, and the old array when nothing did: a rescan of
+ *  an unchanged library then makes no card again. */
+export function merged(old, next) {
+  const by = new Map(old.map((i) => [listKey(i), i])), out = next.map((i) => { const o = by.get(listKey(i)); return o && same(o, i) ? o : i; });
+  return out.length === old.length && out.every((x, i) => x === old[i]) ? old : out;
+}
 
 /** The kept state without what cannot be read: an entry is an object, its rating 1 to 5, its plays a count, its lists
  *  names and its moments numbers. */
@@ -289,7 +342,7 @@ export const stashItem = (client, scene, counts = {}) => withKnownScripts({
   artist: scene.studio ?? null,
   characters: scene.performers ?? [],
   added: Date.parse(scene.created) || 0,
-  video: scene.file ? { durationMs: scene.file.durationMs, fps: scene.file.fps, size: scene.file.size } : null,
+  video: scene.file ? { durationMs: scene.file.durationMs, fps: scene.file.fps, size: scene.file.size, ...(scene.file.width && { width: scene.file.width, height: scene.file.height }) } : null,
   beans: Number.isInteger(counts[scene.id]) ? counts[scene.id] : null,
   funscripts: scene.interactive ? 1 : 0,
   scripts: [],

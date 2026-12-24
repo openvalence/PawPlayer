@@ -2,7 +2,7 @@
 // paging, errors, and a scene opened as a session. Run: node --test
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { stashClient, sceneSession, baseOf, isBean, stashFps, PER_PAGE, stashDiff, sameInStash, writeStash, lookupNames } from '../src/lib/stash.js';
+import { stashClient, sceneSession, baseOf, isBean, stashFps, PER_PAGE, stashDiff, sameInStash, writeStash, lookupNames, checkStash, stashView } from '../src/lib/stash.js';
 import { sourcesOf, videoFacts, matchReport } from '../src/lib/load.js';
 import { startFakeStash, fakeLibrary, TAG_ID } from '../e2e/fakestash.mjs';
 import { buildFixture } from '../e2e/fixture.mjs';
@@ -19,6 +19,51 @@ test('stash: the URL is normalized', () => {
   assert.equal(baseOf(' nas:9999/ '), 'http://nas:9999');
   assert.equal(baseOf('https://stash.lan/'), 'https://stash.lan');
   assert.equal(baseOf(''), '');
+  // a page or a stream copied from a browser is cut to the server, so no key in an address is kept
+  assert.equal(baseOf('http://nas:9999/scenes?sortby=date'), 'http://nas:9999');
+  assert.equal(baseOf('http://nas:9999/settings/security#x'), 'http://nas:9999');
+  assert.equal(baseOf('nas/stash/scene/12/stream?apikey=k'), 'http://nas/stash');
+});
+
+test('stash: a connection is tried a step at a time, and the key only goes to a Stash', async () => {
+  const ids = async (o, fetchFn) => { const seen = []; const r = await checkStash(o, (s) => seen.push(s.length), fetchFn ?? undefined); let steps; await checkStash(o, (s) => (steps = s), fetchFn ?? undefined); assert.deepEqual(seen, steps.map((_, i) => i + 1)); return [r.ok, steps.map((s) => `${s.id} ${s.state}`), steps.at(-1).text, r.url]; };
+  assert.deepEqual((await ids({ url: `${fake.url}/scenes`, apiKey: 'test-key' })).slice(0, 2), [true, ['reach ok', 'key ok', 'tag ok', 'plugin ok']]);
+  assert.match((await ids({ url: '', apiKey: '' }))[2], /Enter the address/);
+  assert.match((await ids({ url: 'http://127.0.0.1:1', apiKey: 'k' }))[2], /Nothing answers at http:\/\/127\.0\.0\.1:1\./);
+  assert.match((await ids({ url: fake.url, apiKey: '' }))[2], /has a password, so it needs its API key/);
+  assert.match((await ids({ url: fake.url, apiKey: 'nope' }))[2], /refused the API key\. Copy it again/);
+  assert.match((await ids({ url: 'http://x:1', apiKey: 'k' }, async () => new Response('<html>')))[2], /is not Stash/);
+  assert.deepEqual((await ids({ url: noTag.url, apiKey: 'test-key' }))[1], ['reach ok', 'key ok', 'tag warn', 'plugin ok']);
+  // no port: Stash's own is tried, and what is asked before it is known carries no key
+  const asked = [], home = async (u, o) => { asked.push([u, o.headers.ApiKey]); if (!u.startsWith('http://nas:9999')) throw new Error('refused'); return fetch(u.replace('http://nas:9999', fake.url), o); };
+  const r = await ids({ url: 'nas', apiKey: 'test-key' }, home);
+  assert.deepEqual([r[0], r[3]], [true, 'http://nas:9999']);
+  assert.deepEqual(asked.slice(0, 3), [['http://nas/graphql', undefined], ['http://nas:9999/graphql', undefined], ['http://nas:9999/graphql', 'test-key']]);
+  // the plugin missing is a warning: the funscripts still play
+  fake.plugin = false;
+  assert.deepEqual((await ids({ url: fake.url, apiKey: 'test-key' })).slice(0, 2), [true, ['reach ok', 'key ok', 'tag ok', 'plugin warn']]);
+  fake.plugin = true;
+});
+
+test('stash: the list narrowed and sorted by Stash, and the names to complete from', async () => {
+  const c = client(), names = await c.names(), id = (k, n) => names[k].find((x) => x.name === n).id;
+  assert.deepEqual(names.tags.map((t) => t.name), ['Paw', 'Test pattern']);
+  const p = await c.scenes({ tag: id('tags', 'Test pattern'), studio: id('studios', 'Fixture Studio'), performer: id('performers', 'Fixture Fox'), scripted: true, unplayed: true, sort: 'random', seed: 7, desc: true });
+  assert.deepEqual(p.scenes.map((s) => [s.id, s.studio]), [['1', 'Fixture Studio']]);
+  const v = last().body.variables;
+  assert.deepEqual([v.filter.sort, v.filter.direction], ['random_7', 'DESC']);
+  assert.deepEqual(v.scene_filter, { tags: { value: [TAG_ID, id('tags', 'Test pattern')], modifier: 'INCLUDES_ALL' }, studios: { value: [id('studios', 'Fixture Studio')], modifier: 'INCLUDES' }, performers: { value: [id('performers', 'Fixture Fox')], modifier: 'INCLUDES' }, interactive: true, play_count: { value: 0, modifier: 'EQUALS' } });
+});
+
+test('stash: how the panel was sorted is kept, and anything unusable is the default', () => {
+  const kept = {};
+  globalThis.localStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; } };
+  try {
+    assert.deepEqual(stashView.get(), { tagged: true, sort: 'title', desc: false });
+    stashView.set({ tagged: false, sort: 'rating', desc: false });
+    assert.deepEqual(stashView.get(), { tagged: false, sort: 'rating', desc: false });
+    for (const bad of ['{', 'null', '{"sort":"toString","desc":3}']) { kept['pawplayer.stashView'] = bad; assert.deepEqual(stashView.get(), { tagged: true, sort: 'title', desc: false }); }
+  } finally { delete globalThis.localStorage; }
 });
 
 test('stash: version is a POST to /graphql with the key in the ApiKey header', async () => {
@@ -56,7 +101,7 @@ test('stash: the tagged list looks the Paw tag up once, then filters findScenes 
   assert.deepEqual(find.body.variables, { filter: { page: 1, per_page: PER_PAGE, sort: 'title', direction: 'ASC' }, scene_filter: { tags: { value: [TAG_ID], modifier: 'INCLUDES' } } });
   await c.scenes({ page: 1 });
   assert.equal(fake.requests.length, n + 3, 'the tag is not looked up again');
-  assert.deepEqual(p.scenes[0], { id: '1', title: 'Fixture clip', interactive: true, file: { basename: 'clip.mp4', durationMs: 4004, fps: [30000, 1001], size: fx.video.length } });
+  assert.deepEqual(p.scenes[0], { id: '1', title: 'Fixture clip', interactive: true, file: { basename: 'clip.mp4', durationMs: 4004, fps: [30000, 1001], size: fx.video.length, width: 320, height: 180 }, studio: 'Fixture Studio' });
 });
 
 test('stash: all scenes, paged, and a search', async () => {

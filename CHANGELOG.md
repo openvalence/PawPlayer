@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **Search.** Type anywhere in the library. tag:, artist:, character:, axis:, stars:, list:, is: and kind: become filters.
+- **Big picture.** The library opens on the video to go on with. Its strip shows the frame there and plays from it.
+- **Lists** have an order, a cover and a length, play in order or shuffled, and can be renamed.
+- **Groups** by artist, tag, folder, rating, length or month, and a **list layout** with sortable columns.
+- **Statistics** of the time played, kept on this PC, which can be cleared or turned off, and **Problems**, with what to do about each.
+- **Mini player.** The video plays on in a corner over the library and Stash (S).
+- **Picture.** Zoom, turn, mirror and crop, with black borders found by Detect, kept with the video.
+- **Subtitles** have a size, a place, colors and a timing. Those stored in an MP4 are read.
+- **Chapters** on the timeline and in Details, a timeline that zooms with the wheel, a sleep timer, and a sheet of the keys (?).
+- **Settings** has a search, a preview, gamepad buttons that can be changed, and a file to back it up with.
+- **Touch.** Double-tap a side to seek, drag for the volume and the speed, pinch to zoom.
+- **Pack editor.** A picture and one timeline, with undo and a list of what Save changes.
+- **Swap video** plays old and new in step, says whether they are the same, and moves the scripts by an offset that can be nudged or dragged.
+- **Tags** complete from the library, paste as a list and reorder.
+- **Stash** checks a connection step by step, sorts, filters and loads as it is scrolled.
+- **Device panel** rebuilt: range, intensity, playback and Stop stay in place, the rest is in tabs. A new device gets three first steps and
+  starts gently.
+- **Intensity**, 0 to 150%, around a center that can be moved, on Shift+Up and Down and the right stick. It never passes the range or the
+  speed limit. Range and intensity can be kept for one video.
+- **Soft start.** After a start, a seek, a resume and a new script the motion grows in over 0 to 8 s. It is 2 s until changed.
+- **Strokes over the speed limit** get shorter around their middle, or fewer, where they were cut off at one end.
+- **Vibrators** through Intiface Central, a beat to set the device offset by, reconnecting by itself, and a session log.
+- **The device stops when PawPlayer hangs or the video stalls**, and goes on slowly. A vibration through Intiface Central or a TCode
+  WebSocket cannot be stopped while the app itself hangs.
+- **Esc always stops a device that plays**, whatever else it closes. Shift+Esc works while Settings waits for a key.
 - **Android release key.** The APK is signed with a release key in place of the building PC's debug key. A phone with an earlier APK
   needs that one removed first.
 - **Signed.** The MSIX and pawplayer.exe are signed with OpenValence's Artifact Signing certificate, so the package installs on

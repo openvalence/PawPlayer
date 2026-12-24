@@ -1,24 +1,29 @@
 <script>
-  // The library: the folders added (the desktop app's scan) and the scenes tagged Paw of a Stash, as a wall of pictures or
-  // as shelves. Above the grid is a home of rows, which a person arranges (Customize), and under the bar the views saved
-  // (lib/home.js keeps both). A search or a filter shows only what matches. The grid draws only the rows of cards on screen.
-  // Items can be selected; every change to them can be undone.
+  // The library: the folders added (the desktop app's scan) and the scenes tagged Paw of a Stash, as a wall of pictures, as
+  // shelves or as a list. Above the grid is a home of rows, which a person arranges (Customize). Under the search are the
+  // places to go: Home, the lists, the views saved (lib/home.js keeps them), Statistics and Problems. A search or a filter
+  // shows only what matches. The grid can be parted into groups and draws only what is on screen (lib/grid.js). Items can be
+  // selected; every change to them can be undone.
   import { untrack, tick } from 'svelte';
   import Card, { cardHeight } from './Card.svelte';
-  import Pic from './Pic.svelte';
+  import Line, { LINE, columnsFor } from './Line.svelte';
+  import Search from './Search.svelte';
+  import Hero from './Hero.svelte';
+  import ListHead from './ListHead.svelte';
+  import Empty from './Empty.svelte';
   import Info from './Info.svelte';
   import Menu from './Menu.svelte';
   import Stars from './Stars.svelte';
-  import Strip from './Strip.svelte';
   import Bar from './Bar.svelte';
   import Glyph from './Glyph.svelte';
-  import { SIZE, NONE, ROWS, HOME, cleanShown, sameShown, layoutOf, rowItems, rowName, rowFilter, loadView, saveView } from './lib/home.js';
-  import { ditherMask } from './lib/dither.js';
+  import { SIZE, NONE, ROWS, HOME, LAYOUTS, cleanShown, sameShown, layoutOf, rowItems, rowName, rowFilter, loadView, saveView, listNames, orderOf, setOrder, moveKeys } from './lib/home.js';
+  import { blocksOf, heightOf, onScreen, atY, yOf } from './lib/grid.js';
+  import { named, wordsOf } from './lib/search.js';
+  import { loadWatched, problemsOf } from './lib/report.js';
   import { count } from './lib/play.js';
-  import { loadLibrary, deckOf, sift, recent, continuing, axesOf, namesOf, listsIn, stashTwin, scans, stashItem, withKnownScripts, askStashScripts, listKey, KINDS, SORTS, WATCHED, MARK, isSeen, resumeAt } from './lib/library.js';
+  import { loadLibrary, scanProgress, merged, deckOf, sift, groupsOf, recent, continuing, stashTwin, scans, stashItem, withKnownScripts, askStashScripts, listKey, upward, GROUPS, KINDS, SORTS, WATCHED, MARK, isSeen, resumeAt } from './lib/library.js';
   import { stashClient, loadStash } from './lib/stash.js';
   import { thumbs } from './lib/thumbs.js';
-  import { android } from './lib/desktop.js';
 
   // active: the library is on screen. libState: per item key {pick, pos, played, plays, fav, seen, stars, lists, marks}, the App's.
   // onopen(item, frame, list, at): list is what plays next, at where it starts (ms), else where it stopped
@@ -30,95 +35,117 @@
   let { active, libState, details, hint, onopen, onloaded, onedit, onstate, onstash, tools, notes } = $props();
   const inside = (n) => { const r = n.getBoundingClientRect(); n.style.translate = `${Math.max(8 - r.left, Math.min(0, innerWidth - 8 - r.right))}px ${Math.min(0, innerHeight - 8 - r.bottom)}px`; };
 
-  let folders = $state([]);
+  let folders = $state([]), bare = $state.raw([]); // bare: the videos with no script
   let offline = $state([]);          // folders that could not be read at the last scan; their items are the cache's
   let picking = $state(false);       // the folder picker is open
   let folderItems = $state.raw([]);
   let stashItems = $state.raw([]);
-  let loaded = $state(false);
+  let loaded = $state(false), scanning = $state(false), progress = $state.raw(null); // progress: lib/library.js scanProgress, once a scan takes long
   let problem = $state('');
   let stashProblem = $state('');
   let stashSet = $state(false);
-  // ---- what is shown: f narrows it, s is its layout. On Home the layout is kept as it is; a saved view has its own ----
-  const { views: keptViews, home: keptHome, ...kept } = loadView();
+  // ---- what is shown: f narrows it, s is its layout. On Home the layout is kept as it is; a saved view and a list have their own ----
+  const { views: keptViews, home: keptHome, lists: keptLists, ...kept } = loadView();
   let f = $state({ ...NONE }), s = $state({ ...kept });
-  let views = $state.raw(keptViews), home = $state.raw(keptHome);
-  let tab = $state(''), base = kept; // the view that is open, '' for Home, and Home's own layout
-  $effect(() => { const l = { ...s }; if (!tab) base = l; saveView({ ...base, views, home }); });
+  let views = $state.raw(keptViews), home = $state.raw(keptHome), orders = $state.raw(keptLists);
+  // where one is: '' for Home, 'view:NAME', 'list:NAME', or a page of its own, 'lists', 'stats' or 'problems'
+  let tab = $state(''), base = kept; // base: Home's own layout
+  const PAGES = ['lists', 'stats', 'problems'], page = $derived(PAGES.includes(tab) ? tab : ''), view = $derived(tab.startsWith('view:') ? tab.slice(5) : ''), list = $derived(tab.startsWith('list:') ? tab.slice(5) : '');
+  $effect(() => { const l = { ...s }; if (!tab) base = l; saveView({ ...base, views, home, lists: orders }); });
   const now = $derived(cleanShown({ ...f, ...s }));
 
   const items = $derived([...folderItems, ...stashItems]);
   const deck = $derived(deckOf(items, libState));
-  const rows = $derived(sift(deck, now));
-  const tagNames = $derived(namesOf(items, 'tags').filter((t) => !f.tags.includes(t)));
-  const artists = $derived(namesOf(items, 'artist'));
-  const characters = $derived(namesOf(items, 'characters'));
-  const lists = $derived(listsIn(libState));
+  const words = $derived(wordsOf(f.q)), sort = $derived(s.sort === 'hand' && !f.list ? 'added' : s.sort); // the list's order is a list's alone
+  const rows = $derived(sift(deck, { ...now, q: words, sort, order: f.list ? orderOf(orders, f.list) : null }));
+  const lists = $derived(listNames(orders, libState));
+  const ctx = $derived({ items, state: libState, deck, views, seed: launch, lists: orders });
   // the filters that are on, each with what turns it off
   const on = $derived([
     f.fav && ['Favourites', () => (f.fav = false)], f.watched && [WATCHED[f.watched], () => (f.watched = '')],
-    f.stars && [f.stars === 5 ? 'Rated 5' : `Rated ${f.stars} or more`, () => (f.stars = 0)], f.list && [f.list, () => (f.list = '')],
+    f.stars && [f.stars === 5 ? 'Rated 5' : `Rated ${f.stars} or more`, () => (f.stars = 0)], f.list && f.list !== list && [f.list, () => (f.list = '')],
     f.kind && [KINDS[f.kind], () => (f.kind = '')], f.axis && [f.axis, () => (f.axis = '')],
     ...f.tags.map((t) => [t, () => (f.tags = f.tags.filter((x) => x !== t))]),
     f.artist && [f.artist, () => (f.artist = '')], f.character && [f.character, () => (f.character = '')],
   ].filter(Boolean));
   const plain = $derived(!tab && !now.q && !on.length); // nothing narrows the grid, so the rows above it show
-  function show(shown, name = '') {
+  const hits = $derived(words && active ? named(f.q, { items, deck, lists, f }) : []);
+  function show(shown, to = '') {
     const c = cleanShown(shown);
     f = Object.fromEntries(Object.keys(NONE).map((k) => [k, c[k]]));
     s = layoutOf(c);
-    tab = name;
-    arranging = false;
-    hold = null;
-    gridEl.scrollTop = 0;
+    goTo(to);
   }
+  let tabsEl = $state();
+  $effect(() => { tab; tabsEl?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+  function goTo(to) { tab = to; arranging = false; hold = null; gridEl.scrollTop = top = 0; }
+  const goHome = () => show({ ...NONE, ...base }), openPage = (p) => show({ ...NONE, ...base }, p);
+  const openList = (name) => show({ ...NONE, ...base, list: name, sort: 'hand', rev: false, group: '' }, `list:${name}`);
+  // another list picked in the filter is that list; none is Home. What is typed on a page is looked for in the library
+  $effect(() => { if (list && f.list !== list) untrack(() => (f.list ? (tab = `list:${f.list}`) : goHome())); });
+  $effect(() => { if (page && (f.q || on.length)) untrack(() => (tab = '')); });
   // one name, tag or list by itself, from the info panel or a row's heading
-  const only = (filter) => show({ ...NONE, ...base, ...filter });
-  function sortBy(sort) { s.sort = sort; s.rev = false; if (sort === 'random') s.seed = Math.floor(Math.random() * 2 ** 31); }
+  const only = (filter) => (filter.list ? openList(filter.list) : show({ ...NONE, ...base, ...filter }));
+  // another order starts at its top, which is the grid's, not the page's
+  const reorder = () => { hold = null; if (top > start) gridEl.scrollTop = start; };
+  function sortBy(sort) { s.sort = sort; s.rev = false; if (sort === 'random') s.seed = Math.floor(Math.random() * 2 ** 31); reorder(); }
 
   // ---- the saved views ----
-  const savable = $derived((now.q || on.length || s.sort !== 'added' || s.rev) && !views.some((v) => sameShown(v, now)));
-  /** Keeps views and home, with an undo. */
-  function keep(v, h, text) { const was = [views, home]; views = v; home = h; if (text) did(text, () => { [views, home] = was; }); }
-  const rowsBecome = (h, fn) => Object.fromEntries(Object.entries(h).map(([k, x]) => [k, { ...x, rows: fn(x.rows) }]));
-  function saveAs(name) {
-    keep(views.some((v) => v.name === name) ? views.map((v) => (v.name === name ? { name, ...now } : v)) : [...views, { name, ...now }], home);
-    tab = name;
+  const savable = $derived((now.q || on.length || (!list && (sort !== 'added' || s.rev || s.group))) && !views.some((v) => sameShown(v, now)));
+  const viewNow = $derived(view && views.find((v) => v.name === view)), changed = $derived(!!viewNow && !sameShown(viewNow, now));
+  /** Keeps what is given of {views, home, orders}, with an undo that also calls `also`. */
+  function keep(next, text, also) {
+    const was = { views, home, orders }, put = (x) => { views = x.views ?? views; home = x.home ?? home; orders = x.orders ?? orders; };
+    put(next);
+    if (text) did(text, () => { put(was); also?.(); });
   }
-  function rename(old, name) {
-    keep(views.map((v) => (v.name === old ? { ...v, name } : v)), rowsBecome(home, (r) => r.map((id) => (id === `view:${old}` ? `view:${name}` : id))), `View ${old}: renamed ${name}`);
-    if (tab === old) tab = name;
+  const rowsBecome = (fn) => Object.fromEntries(Object.entries(home).map(([k, x]) => [k, { ...x, rows: fn(x.rows) }]));
+  const renamed = (a, b) => rowsBecome((r) => r.map((id) => (id === a ? b : id))), without = (a) => rowsBecome((r) => r.filter((id) => id !== a));
+  function saveAs(name) {
+    keep({ views: views.some((v) => v.name === name) ? views.map((v) => (v.name === name ? { name, ...now } : v)) : [...views, { name, ...now }] });
+    tab = `view:${name}`;
+  }
+  function updateView(name) { keep({ views: views.map((v) => (v.name === name ? { name, ...now } : v)) }, `View ${name}: updated`); tab = `view:${name}`; }
+  function renameView(old, name) {
+    keep({ views: views.map((v) => (v.name === old ? { ...v, name } : v)), home: renamed(`view:${old}`, `view:${name}`) }, `View ${old}: renamed ${name}`, () => { if (view === name) tab = `view:${old}`; });
+    if (view === old) tab = `view:${name}`;
   }
   function removeView(name) {
-    keep(views.filter((v) => v.name !== name), rowsBecome(home, (r) => r.filter((id) => id !== `view:${name}`)), `View ${name}: deleted`);
-    if (tab === name) show({ ...NONE, ...base });
+    keep({ views: views.filter((v) => v.name !== name), home: without(`view:${name}`) }, `View ${name}: deleted`);
+    if (view === name) goHome();
+  }
+
+  // ---- the lists: what is in one is kept with the items, its name and order with the views ----
+  const inList = (name) => sift(deck, { list: name, sort: 'hand', order: orderOf(orders, name) });
+  /** Every item's state that has the list, those not in the library now too, with its `lists` through fn; and the way back. */
+  function relist(name, fn) {
+    const was = Object.entries(libState).filter(([, st]) => st?.lists?.includes(name));
+    onstate(Object.fromEntries(was.map(([k, st]) => { const l = fn(st.lists); return [k, patched(k, { lists: l.length ? l : undefined })]; })));
+    return () => onstate(Object.fromEntries(was.map(([k, st]) => [k, patched(k, { lists: st.lists })])));
+  }
+  function newList(name) { keep({ orders: setOrder(orders, name, []) }, `List ${name}: made`, () => { if (list === name) openPage('lists'); }); openList(name); }
+  function renameList(old, name) {
+    const back = relist(old, (l) => l.map((x) => (x === old ? name : x))), here = list === old;
+    if (here) { f.list = name; tab = `list:${name}`; }
+    keep({ orders: [...orders.filter((l) => l.name !== old), { name, keys: orders.find((l) => l.name === old)?.keys ?? [] }], home: renamed(`list:${old}`, `list:${name}`), views: views.map((v) => (v.list === old ? { ...v, list: name } : v)) },
+      `List ${old}: renamed ${name}`, () => { back(); if (list === name) { f.list = old; tab = `list:${old}`; } });
+  }
+  function removeList(name) {
+    const back = relist(name, (l) => l.filter((x) => x !== name));
+    if (list === name) openPage('lists');
+    keep({ orders: orders.filter((l) => l.name !== name), home: without(`list:${name}`) }, `List ${name}: deleted`, back);
   }
 
   // ---- home: the rows above the grid ----
   const launch = 1 + Math.floor(Math.random() * 2 ** 31); // the random pick is another one at each launch
   const here = $derived(home[s.view]);
-  const ctx = $derived({ items, state: libState, deck, views, seed: launch });
   const going = $derived(plain && here.hero ? continuing(items, libState, 1)[0] : null);
   const hero = $derived(plain && here.hero && !arranging ? going ?? rowItems('new', ctx)[0] ?? rows[0]?.item ?? null : null);
   const homeRows = $derived(plain ? here.rows.map((id) => ({ id, items: rowItems(id, ctx, id === 'continue' || id === 'new' ? hero : null) })) : []);
-  let arranging = $state(false), dragging = null, headEl;
-  const spare = $derived([['Rows', Object.keys(ROWS)], ['Views', views.map((v) => `view:${v.name}`)], ['Lists', lists.map((l) => `list:${l}`)]].map(([n, ids]) => [n, ids.filter((id) => !here.rows.includes(id))]).filter(([, ids]) => ids.length));
+  let arranging = $state(false);
+  const spare = $derived(!arranging ? [] : [['Rows', Object.keys(ROWS)], ['Views', views.map((v) => `view:${v.name}`)], ['Lists', lists.map((l) => `list:${l}`)]].map(([n, ids]) => [n, ids.filter((id) => !here.rows.includes(id))]).filter(([, ids]) => ids.length));
   const arrange = (patch) => { home = { ...home, [s.view]: { ...here, ...patch } }; };
   function customize() { arranging = true; toast = null; hold = null; gridEl.scrollTop = 0; }
-  function moveRow(id, d, focus = true) {
-    const r = [...here.rows], i = r.indexOf(id), j = i + d;
-    if (j < 0 || j >= r.length) return;
-    [r[i], r[j]] = [r[j], r[i]];
-    arrange({ rows: r });
-    if (focus) tick().then(() => { const b = [...headEl.querySelector(`[data-row="${CSS.escape(id)}"]`).querySelectorAll('.up, .down')]; (b[d < 0 ? 0 : 1].disabled ? b[d < 0 ? 1 : 0] : b[d < 0 ? 0 : 1]).focus(); });
-  }
-  // a row that is dragged takes the next one's place once the pointer is past its middle
-  function dragRow(e) {
-    if (!dragging) return;
-    const all = [...headEl.querySelectorAll('[data-row]')], i = here.rows.indexOf(dragging), mid = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
-    if (all[i - 1] && e.clientY < mid(all[i - 1])) moveRow(dragging, -1, false);
-    else if (all[i + 1] && e.clientY > mid(all[i + 1])) moveRow(dragging, 1, false);
-  }
 
   // ---- changes to items, and the way back ----
   let toast = $state.raw(null), fade; // {text, undo}: what changed last, for 6 s
@@ -148,10 +175,16 @@
     onstate(next);
     did(`${list.length === 1 ? list[0].title : count(list.length, 'item')}: ${text}`, () => onstate(Object.fromEntries(Object.entries(back).map(([k, p]) => [k, patched(k, p)]))));
   }
+  const ICONS = { wall: 'M1 2h6v5H1zM9 2h6v5H9zM1 9h6v5H1zM9 9h6v5H9z', shelves: 'M1 2h14v6H1zM1 10h4v4H1zM6 10h4v4H6zM11 10h4v4h-4z', list: 'M1 2h3v2H1zM6 2h9v2H6zM1 7h3v2H1zM6 7h9v2H6zM1 12h3v2H1zM6 12h9v2H6z' };
   const all = (list, is) => list.length > 0 && list.every((i) => is(libState[i.key]));
   const rate = (list, n) => change(list, { stars: n || undefined }, n ? `rated ${n}` : 'rating cleared');
   const favour = (list) => { const off = all(list, (st) => st?.fav); change(list, { fav: off ? undefined : true }, off ? 'removed from favourites' : 'added to favourites'); };
-  const enlist = (list, name) => change(list, (st) => ({ lists: [...(st.lists ?? []).filter((l) => l !== name), name] }), `added to ${name}`);
+  // at the end of the list, unless it is in there
+  const enlist = (list, name) => {
+    const put = list.filter((i) => !libState[i.key]?.lists?.includes(name)).map((i) => i.key), kept = inList(name).map((r) => r.item.key);
+    orders = setOrder(orders, name, [...new Set([...kept, ...put])]);
+    change(list, (st) => ({ lists: [...(st.lists ?? []).filter((l) => l !== name), name] }), `added to ${name}`);
+  };
   const unlist = (list, name) => change(list, (st) => { const l = (st.lists ?? []).filter((x) => x !== name); return { lists: l.length ? l : undefined }; }, `removed from ${name}`);
   const known = (name, of) => of.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name; // a list is found whatever its capitals
 
@@ -165,6 +198,7 @@
   const flip = (key) => { const n = new Set(sel); if (!n.delete(key)) n.add(key); sel = n; anchor = key; };
   // Ctrl adds or takes one, Shift all from the last one; while something is selected a plain press does as Ctrl does
   function pressed(e, item, frame, list) {
+    if (held) return;
     if (e.shiftKey) {
       const keys = list.map((i) => i.key), b = keys.indexOf(item.key), a = keys.includes(anchor) ? keys.indexOf(anchor) : b;
       sel = new Set([...sel, ...keys.slice(Math.min(a, b), Math.max(a, b) + 1)]);
@@ -196,58 +230,72 @@
   }
   const done = (act) => () => { act(); menu = null; }; // in this order: a line reads its items from the menu
   function edit(it) { onedit(it.kind === 'stash' ? { title: it.title, stash: it } : { paths: it.paths, title: it.title, stash: stashTwin(it, items) }); }
+  // a name typed: what it does, by the menu's kind
+  const NAMED = {
+    save: (name) => saveAs(name), rename: (name, m) => name !== m.view && renameView(m.view, name),
+    'new-list': (name) => newList(name), 'rename-list': (name, m) => name !== m.list && renameList(m.list, name),
+    lists: (name, m) => enlist(m.items, known(name, lists)),
+  };
   function submit(e) {
     e.preventDefault();
     const name = typed.trim(), m = menu;
     if (!name) return;
     menu = null;
-    if (m.kind === 'save') saveAs(name);
-    else if (m.kind === 'rename') { if (name !== m.view) rename(m.view, name); }
-    else enlist(m.items, known(name, lists));
+    NAMED[m.kind](name, m);
   }
-  const taken = $derived(menu?.kind === 'rename' && typed.trim() !== menu.view && views.some((v) => v.name === typed.trim()));
+  const taken = $derived(!menu || !typed.trim() ? '' : menu.kind === 'rename' ? views.some((v) => v.name !== menu.view && v.name === typed.trim()) && 'view'
+    : /-list$/.test(menu.kind) && lists.some((l) => l !== menu.list && l.toLowerCase() === typed.trim().toLowerCase()) && 'list');
 
   // ---- the info panel, for the item of this key ----
   let info = $state('');
   const about = $derived(info ? deck.find((r) => r.item.key === info) ?? null : null);
 
-  const axes = $derived(axesOf(items));
   let pop = $state(''); // the open popover: 'filter' or 'sources'
+  const problems = $derived(tab === 'problems' ? problemsOf(deck, { offline, bare }) : []);
+  // what stops an item from playing right, for the number on the tab; the page also lists what may be meant to be so
+  const wrong = $derived(offline.length + deck.filter((r) => r.item.kind !== 'stash' && (r.card.error || r.card.match === null)).length);
 
   // ---- loading: at launch, when the window gets focus back, when the library comes back on screen ----
-  let scanning = false, again = false, told = false;
+  let again = false, told = false;
   async function refresh() {
     if (scanning) { again = true; return; }
     scanning = true;
+    // a scan that takes long says how far it is; the first one from the start
+    let ask, tell = async () => { progress = await scanProgress().catch(() => null); ask = setTimeout(tell, 250); };
+    ask = setTimeout(tell, loaded ? 800 : 150);
     try {
       const lib = await loadLibrary();
       folders = lib.folders;
       offline = lib.offline ?? [];
-      folderItems = lib.items;
+      bare = lib.bare ?? [];
+      folderItems = merged(folderItems, lib.items);
       problem = '';
     } catch (e) { problem = `The library could not be scanned: ${e?.message ?? e}`; }
+    clearTimeout(ask);
+    tell = () => {};
+    progress = null;
     loaded = true;
     await stash();
     scanning = false;
     if (!told) { told = true; onloaded(recent(items, libState)); }
     if (again) { again = false; refresh(); }
   }
-  let counts = {}, countsFor = '';
+  let counts = {}, client = null, clientOf = '';
   async function stash() {
     let set = {};
     try { set = await loadStash(); } catch { /* none kept */ }
     stashSet = !!set.url;
     if (!set.url) { stashItems = []; stashProblem = ''; return; }
-    const client = stashClient(set);
-    if (countsFor !== client.base) { counts = {}; countsFor = client.base; }
+    // one client as long as the address and the key stay, so an unchanged scene is the same item
+    if (clientOf !== JSON.stringify(set)) { client = stashClient(set); clientOf = JSON.stringify(set); counts = {}; }
     try {
       const scenes = await client.library();
-      stashItems = scenes.map((s) => stashItem(client, s, counts));
+      stashItems = merged(stashItems, scenes.map((s) => stashItem(client, s, counts)));
       stashProblem = '';
       const ask = scenes.map((s) => s.id).filter((id) => !Number.isInteger(counts[id]));
       if (ask.length) {
         Object.assign(counts, await client.has(ask).catch(() => ({})));
-        stashItems = scenes.map((s) => stashItem(client, s, counts));
+        stashItems = merged(stashItems, scenes.map((s) => stashItem(client, s, counts)));
       }
     } catch (e) { stashProblem = `Stash: ${e.message}`; }
   }
@@ -271,53 +319,92 @@
     try { await invoke('library_remove', { path: f }); refresh(); } catch (e) { problem = `The folder could not be removed: ${e}`; }
   }
 
-  // ---- the grid: rows of cards at least `size` wide filling the width, only the rows on screen drawn. What is above it
-  // scrolls with it; headH is how far down the grid starts. ----
-  const PAD = 16;
+  // ---- the grid: rows of cards at least `size` wide filling the width, or lines, in blocks with a heading each when it is
+  // parted; only what is on screen is drawn. What is above it scrolls with it; start is how far down the page it begins. ----
+  const PAD = 16, HEAD = 52, COLS = 32; // the heading of a group and the one of the list's columns, css px
   let gw = $state(1200), gh = $state(600), top = $state(0), headH = $state(0), barH = $state(0);
-  const mode = $derived(s.view === 'wall' ? 'tile' : 'shelf');
-  const gap = $derived(s.view === 'wall' ? 4 : 14);
+  const lines = $derived(s.view === 'list'), mode = $derived(s.view === 'wall' ? 'tile' : 'shelf');
+  const gap = $derived(lines ? 0 : s.view === 'wall' ? 4 : 14);
   const inner = $derived(Math.max(0, gw - 2 * PAD));
-  const cols = $derived(Math.max(1, Math.floor((inner + gap) / (Math.min(s.size, inner) + gap))));
+  const cols = $derived(lines ? 1 : Math.max(1, Math.floor((inner + gap) / (Math.min(s.size, inner) + gap))));
   const cw = $derived(Math.floor((inner - gap * (cols - 1)) / cols));
-  const rh = $derived(cardHeight(mode, cw) + gap);
-  const rowW = $derived(Math.min(cw, 260)); // the cards of a row above the grid
-  const first = $derived(Math.max(0, Math.floor((top - headH) / rh) - 1));
+  const rh = $derived(lines ? LINE : cardHeight(mode, cw) + gap);
+  const columns = $derived(columnsFor(inner));
+  const rowW = $derived(Math.min(lines ? 220 : cw, 260)); // the cards of a row above the grid
+  const start = $derived(headH + (lines ? COLS : 0));
+  const blocks = $derived(blocksOf(groupsOf(rows, s.group), cols, rh, HEAD));
+  const row0 = $derived(Math.floor((top - start) / rh)); // the row at the top edge: scrolling draws again only when it changes
+  const shown = $derived(page ? [] : onScreen(blocks, cols, rh, (row0 - 1) * rh, (row0 + 2) * rh + gh));
   // the card at the top edge stays there when the columns change (the window, the card size) or what is above the grid does.
   // Only a person's own scrolling picks another one, so a window pulled narrow and wide again ends where it began.
-  let hold = null, mine = -1;
+  let hold = null, mine = -9; // mine: where this put the page itself, well off 0 when it did not
   function scrolled(e) {
     top = e.currentTarget.scrollTop;
     if (Math.abs(top - mine) <= 1) return;
-    mine = -1;
-    hold = top > headH ? { n: Math.floor((top - headH) / rh) * cols, part: ((top - headH) % rh) / rh } : null;
+    mine = -9;
+    hold = top > start ? atY(blocks, cols, rh, top - start) : null;
   }
-  $effect(() => { cols; rh; headH; untrack(() => {
+  $effect(() => { cols; rh; start; untrack(() => {
     if (!hold || !gw) return;
-    gridEl.scrollTop = headH + (Math.floor(hold.n / cols) + hold.part) * rh;
+    gridEl.scrollTop = start + yOf(blocks, cols, rh, hold);
     mine = top = gridEl.scrollTop;
   }); });
-  const shown = $derived(rows.slice(first * cols, Math.max(0, Math.ceil((top - headH + gh) / rh) + 1) * cols));
+  function toGroup(name) { const b = blocks.find((x) => x.name === name); if (b) gridEl.scrollTop = start + b.y; }
 
-  // ---- the item to go on with, large ----
-  const heroCard = $derived(hero && deckOf([hero], libState)[0].card);
-  const minutes = (ms) => (ms < 60000 ? `${Math.ceil(ms / 1000)} seconds` : ms < 90000 ? '1 minute' : `${Math.round(ms / 60000)} minutes`);
-  const heroLine = $derived(!heroCard ? '' : [heroCard.artist, heroCard.length && (going ? `${minutes(heroCard.length * (1 - heroCard.progress))} left` : minutes(heroCard.length))].filter(Boolean).join(' · '));
+  // ---- a list's own order: its cards are dragged, or moved with Alt and the arrows ----
+  const handy = $derived(!!f.list && sort === 'hand' && !s.rev && !s.group);
+  let cellsEl = $state(), lift = $state.raw(null), held = false; // lift: {keys, x, y, at (the place a drop puts them), px, py (the mark's)}
+  function grab(e, r) {
+    if (!handy || e.button || e.pointerType === 'touch' || e.ctrlKey || e.shiftKey) return;
+    lift = { keys: sel.has(r.item.key) ? selected.map((i) => i.key) : [r.item.key], x: e.clientX, y: e.clientY, at: -1 };
+  }
+  function drag(e) {
+    if (!lift || (lift.at < 0 && Math.hypot(e.clientX - lift.x, e.clientY - lift.y) < 6)) return;
+    const b = cellsEl.getBoundingClientRect(), row = Math.min(Math.max(0, Math.floor((e.clientY - b.top) / rh)), Math.ceil(rows.length / cols) - 1);
+    const col = Math.min(cols, Math.max(0, Math.round((e.clientX - b.left) / (cw + gap))));
+    const at = Math.min(rows.length, lines ? Math.max(0, Math.round((e.clientY - b.top) / rh)) : row * cols + col);
+    lift = { ...lift, at, px: lines ? 0 : (at - row * cols) * (cw + gap) - gap / 2 - 1, py: (lines ? at : row) * rh };
+    // near the top or the bottom edge the page goes along
+    const g = gridEl.getBoundingClientRect(), by = e.clientY < g.top + 70 ? -14 : e.clientY > g.bottom - 70 ? 14 : 0;
+    clearInterval(rolling);
+    if (by) rolling = setInterval(() => gridEl.scrollBy(0, by), 16);
+  }
+  let rolling;
+  function drop(put) {
+    clearInterval(rolling);
+    if (put && lift?.at >= 0) { moveTo(lift.keys, lift.at); held = true; setTimeout(() => (held = false)); } // the press that ends a drag opens nothing
+    lift = null;
+  }
+  /** Puts items of the open list where the one shown at place `at` is. */
+  function moveTo(moved, at) {
+    const keys = inList(f.list).map((r) => r.item.key), to = rows[at] ? keys.indexOf(rows[at].item.key) : keys.length, next = moveKeys(keys, moved, to);
+    if (next.join('\n') !== keys.join('\n')) keep({ orders: setOrder(orders, f.list, next) }, `${f.list}: order changed`);
+  }
+  function step(key, way) {
+    const i = rows.findIndex((r) => r.item.key === key), to = i + (way[0] || way[1] * cols);
+    if (i < 0 || to < 0 || to >= rows.length) return;
+    moveTo([key], to > i ? to + 1 : to);
+    tick().then(() => go(gridEl.querySelector(`[data-testid=grid] [data-key="${CSS.escape(key)}"]`)));
+  }
+
+  const heroOf = $derived(hero && deckOf([hero], libState)[0]);
 
   // ---- the keyboard: the arrows go to the nearest card that way, and the grid scrolls and draws the next row in time ----
   let last = null; // the key of the item opened last, focused again on the way back
   // with the list it is in, so the player can go to the next one
   const open = (item, frame, list = rows.map((r) => r.item), at) => { last = item.key; pop = ''; onopen(item, frame, list, at); };
-  const cards = () => [...gridEl.querySelectorAll('[data-testid=card], .go')];
+  const SPOTS = '[data-testid=card], [data-testid=hero-play], [data-testid=list], [data-testid=list-new]'; // what the arrows go to
+  const cards = () => [...gridEl.querySelectorAll(SPOTS)];
   const go = (el) => { el?.focus({ preventScroll: true }); el?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
   $effect(() => { if (active) untrack(() => tick().then(() => last && cards().find((c) => c.dataset.key === last)?.focus({ preventScroll: true }))); });
   const cardAt = (el) => el?.closest?.('[data-testid=card]')?.dataset.key;
   const WAY = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   function arrows(e) {
     const way = WAY[e.key];
-    if (!way || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!way || e.ctrlKey || e.metaKey) return;
+    if (e.altKey) { if (handy && e.target.closest('[data-testid=grid] [data-testid=card]')) { e.preventDefault(); step(cardAt(e.target), way); } return; }
     // from the info panel they go on from its card
-    const from = e.target.closest('[data-testid=card], .go') ?? (e.target.closest('.info') && cards().findLast((c) => c.dataset.key === info));
+    const from = e.target.closest(SPOTS) ?? (e.target.closest('.info') && cards().findLast((c) => c.dataset.key === info));
     if (!from) return;
     e.preventDefault();
     const a = from.getBoundingClientRect(), mid = (r) => [r.left + r.width / 2, r.top + r.height / 2], [ax, ay] = mid(a);
@@ -329,6 +416,8 @@
       const d = way[0] ? Math.abs(dx) : Math.abs(dy) * 4 + Math.abs(dx);
       if (d < least) { least = d; best = c; }
     }
+    // past the end of a row of the grid it is the next one's first card
+    if (!best && way[0] && from.closest('[data-testid=grid]')) { const all = [...gridEl.querySelectorAll('[data-testid=grid] [data-testid=card]')]; best = all[all.indexOf(from) + way[0]]; }
     go(best);
     if (e.shiftKey && best) sel = new Set([...sel, cardAt(from), cardAt(best)].filter(Boolean));
   }
@@ -346,14 +435,14 @@
   function keys(e) {
     if (!active || document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape') {
-      if (menu) menu = null; else if (pop) pop = ''; else if (info) closeInfo(); else if (arranging) arranging = false; else if (sel.size) sel = new Set(); else return;
+      if (lift) drop(false); else if (menu) menu = null; else if (pop) pop = ''; else if (info) closeInfo(); else if (arranging) arranging = false; else if (sel.size) sel = new Set(); else if (list) { const was = list; openPage('lists'); setTimeout(() => cards().find((c) => c.dataset.name === was)?.focus({ preventScroll: true }), 30); } else if (page) goHome(); else return;
       e.preventDefault();
       return;
     }
     if (menu || e.altKey || e.target.closest?.('input:not([type=checkbox], [type=range]), select, textarea')) return;
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (mod && k === 'z') undo();
-    else if (mod && k === 'a') sel = new Set(rows.map((r) => r.item.key));
+    else if (mod && k === 'a' && !page) sel = new Set(rows.map((r) => r.item.key));
     else if (!mod && (/^[0-5]$/.test(k) || k === 'l')) {
       const key = cardAt(e.target) ?? info, on = selected.length ? selected : items.filter((i) => i.key === key).slice(0, 1);
       if (!on.length) return;
@@ -362,6 +451,15 @@
     } else return;
     e.preventDefault();
   }
+  // a letter typed anywhere starts a search, but for those that are keys here: L and I on a card, and the app's own
+  const TAKEN = $derived(['device', 'search', 'open', 'settings', 'help'].map(hint));
+  function typing(e) {
+    if (!active || pop || menu || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || !/^[\p{L}\p{N}]$/u.test(e.key) || !items.length || document.querySelector('dialog[open], .device-pane')) return;
+    if (e.target.closest?.('input, select, textarea') || TAKEN.includes(` (${e.key.toUpperCase()})`)) return;
+    if ((/^[0-5li]$/i.test(e.key)) && (cardAt(e.target) || info || sel.size)) return;
+    e.stopPropagation();
+    document.querySelector('[data-testid=lib-q]').focus(); // before the browser types the letter, so it goes there
+  }
   function shuffle() {
     const list = rows.map((r) => r.item);
     for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
@@ -369,14 +467,14 @@
   }
 
   // a Stash scene's scripts are read for the cards on screen, for their strip, axes and match
-  $effect(() => { for (const i of [...shown.map((r) => r.item), ...homeRows.flatMap((r) => r.items), ...[hero, about?.item].filter(Boolean)]) if (i.kind === 'stash') askStashScripts(i, gotScripts); });
+  $effect(() => { for (const i of [...shown.flatMap((b) => b.cards.map((r) => r.item)), ...homeRows.flatMap((r) => r.items), ...[hero, about?.item].filter(Boolean)]) if (i.kind === 'stash') askStashScripts(i, gotScripts); });
   let soon;
-  function gotScripts() { clearTimeout(soon); soon = setTimeout(() => (stashItems = stashItems.map(withKnownScripts)), 200); }
+  function gotScripts() { clearTimeout(soon); soon = setTimeout(() => (stashItems = merged(stashItems, stashItems.map(withKnownScripts))), 200); }
 </script>
 
 {#snippet row(r)}
   {@const filter = rowFilter(r.id)}
-  <h2>{#if filter || r.id.startsWith('view:')}<button class="bare all" title="Show all of them" onclick={() => (filter ? only(filter) : show(views.find((v) => `view:${v.name}` === r.id), r.id.slice(5)))}>{rowName(r.id)}</button>{:else}{rowName(r.id)}{/if}</h2>
+  <h2>{#if filter || r.id.startsWith('view:')}<button class="bare all" title="Show all of them" onclick={() => (filter ? only(filter) : show(views.find((v) => `view:${v.name}` === r.id), r.id))}>{rowName(r.id)}</button>{:else}{rowName(r.id)}{/if}</h2>
   <div class="row" data-testid={r.id === 'continue' ? 'recent' : r.id}>
     {#each r.items as item (listKey(item))}
       <div class="rcell" role="presentation" oncontextmenu={(e) => cardMenu(e, item)}><Card {item} card={deckOf([item], libState)[0].card} w={rowW} {mode} left={r.id === 'continue'} selected={sel.has(item.key)} {details} onopen={(i, frame, e) => pressed(e, i, frame, r.items)} /></div>
@@ -394,7 +492,11 @@
 
 {#snippet nameForm(placeholder, word)}
   <form class="name" onsubmit={submit}><input type="text" {placeholder} aria-label={placeholder} maxlength="60" bind:value={typed} data-testid="name" /><button disabled={!typed.trim() || taken} data-testid="name-ok">{word}</button></form>
-  {#if taken}<p class="about">Another view has this name.</p>{/if}
+  {#if taken}<p class="about">Another {taken} has this name.</p>{/if}
+{/snippet}
+
+{#snippet place(id, name, more = '', title = '')}
+  <button class="bare" aria-pressed={tab === id || (id === 'lists' && !!list)} {title} onclick={() => (id === '' ? show({ ...NONE, ...(tab ? base : s) }) : openPage(id))} data-testid="tab-{id || 'home'}">{name}{#if more}<b>{more}</b>{/if}</button>
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -402,147 +504,107 @@
   <div class="top0" bind:clientHeight={barH}>
     <div class="bar">
       <h1 class="mark">PawPlayer</h1>
-      {#if items.length || !loaded}
-      <input type="search" placeholder="Search" title="Search titles, file names, bean labels and authors, tags, artists and characters{hint('search')}" bind:value={f.q}
-        onkeydown={(e) => e.key === 'ArrowDown' && (e.preventDefault(), go(cards()[0]))} data-testid="lib-q" />
-      <div class="popper">
-        <button aria-expanded={pop === 'filter'} title="Show only some items" onclick={() => (pop = pop === 'filter' ? '' : 'filter')} data-testid="lib-filter">Filter{on.length ? ` ${on.length}` : ''}</button>
-        {#if pop === 'filter'}
-          <div class="pop" use:inside data-testid="lib-filters">
-            <label class="check"><input type="checkbox" bind:checked={f.fav} /> Favourites</label>
-            <label>Watched
-              <select bind:value={f.watched} data-testid="lib-watched"><option value="">All</option>{#each Object.entries(WATCHED) as [k, name]}<option value={k}>{name}</option>{/each}</select></label>
-            <label>Rating
-              <select bind:value={f.stars} data-testid="lib-stars"><option value={0}>All</option>{#each [1, 2, 3, 4, 5] as n}<option value={n}>{n === 5 ? '5' : `${n} or more`}</option>{/each}</select></label>
-            {#if lists.length}<label>List
-              <select bind:value={f.list} data-testid="lib-list"><option value="">All</option>{#each lists as l}<option>{l}</option>{/each}</select></label>{/if}
-            <label>Kind
-              <select bind:value={f.kind} data-testid="lib-kind"><option value="">All</option>{#each Object.entries(KINDS) as [k, name]}<option value={k}>{name}</option>{/each}</select></label>
-            {#if tagNames.length}<label>Tag
-              <select title="Pick more than one to narrow it" value="" onchange={(e) => { f.tags = [...f.tags, e.currentTarget.value]; e.currentTarget.value = ''; }} data-testid="lib-tag"><option value="">All</option>{#each tagNames as t}<option>{t}</option>{/each}</select></label>{/if}
-            {#if artists.length}<label>Artist
-              <select title="A Stash scene's studio is its artist" bind:value={f.artist} data-testid="lib-artist"><option value="">All</option>{#each artists as a}<option>{a}</option>{/each}</select></label>{/if}
-            {#if characters.length}<label>Character
-              <select title="A Stash scene's performers are its characters" bind:value={f.character} data-testid="lib-character"><option value="">All</option>{#each characters as c}<option>{c}</option>{/each}</select></label>{/if}
-            {#if axes.length > 1}<label>Axis
-              <select title="Items with a script on this axis" bind:value={f.axis}><option value="">All</option>{#each axes as a}<option>{a}</option>{/each}</select></label>{/if}
-          </div>
-        {/if}
-      </div>
-      <span class="group">
-      <span class="sort">
-      <select title="Sort order" value={s.sort} onchange={(e) => sortBy(e.currentTarget.value)} data-testid="lib-sort">{#each Object.entries(SORTS) as [k, name]}<option value={k}>{name}</option>{/each}</select>
-      {#if s.sort === 'random'}<button class="icon" title="Draw another random order" aria-label="Draw another random order" onclick={() => sortBy('random')} data-testid="lib-rev"><Glyph name="dice" /></button>
-      {:else}<button class="icon" title="Reverse the order" aria-label="Reverse the order" onclick={() => (s.rev = !s.rev)} data-testid="lib-rev" data-up={(s.sort === 'name') !== s.rev}><Glyph name={(s.sort === 'name') !== s.rev ? 'up' : 'down'} /></button>{/if}
-      </span>
-      <button title="Play the items shown in a random order" disabled={!rows.length} onclick={shuffle} data-testid="lib-shuffle">Shuffle</button>
-      <span class="views seg" role="group" aria-label="View">
-        <button aria-pressed={s.view === 'wall'} title="Wall" aria-label="Wall" onclick={() => (s.view = 'wall')} data-testid="view-wall"><svg viewBox="0 0 16 16"><path d="M1 2h6v5H1zM9 2h6v5H9zM1 9h6v5H1zM9 9h6v5H9z" /></svg></button>
-        <button aria-pressed={s.view === 'shelves'} title="Shelves" aria-label="Shelves" onclick={() => (s.view = 'shelves')} data-testid="view-shelves"><svg viewBox="0 0 16 16"><path d="M1 2h14v6H1zM1 10h4v4H1zM6 10h4v4H6zM11 10h4v4h-4z" /></svg></button>
-      </span>
-      <Bar bind:value={s.size} min={SIZE.min} max={SIZE.max} step={10} w={80} title="Card size" aria-label="Card size" data-testid="lib-size" />
-      </span>
-      {/if}
-      <span class="group end">
-      <div class="popper right">
-        <button aria-expanded={pop === 'sources'} class:warnb={offline.length || stashProblem} title="The folders and the Stash the library lists" onclick={() => (pop = pop === 'sources' ? '' : 'sources')} data-testid="lib-sources">Sources</button>
-        {#if pop === 'sources'}
-          <div class="pop wide" use:inside data-testid="folders">
-            {#each folders as f (f)}
-              <div class="src"><span class="mono">{f}</span><button title="Remove the folder from the library; no file is deleted" onclick={() => removeFolder(f)}>Remove</button></div>
-              {#if offline.includes(f)}<p class="warn" data-testid="offline">The folder is offline, so its items are listed as last scanned.</p>{/if}
-            {/each}
-            {#if scans}<button class="add" title="Its subfolders are scanned too" disabled={picking} onclick={addFolder}>Add folder</button>{/if}
-            <button onclick={() => { pop = ''; onstash(); }} data-testid="stash-open">{stashSet ? 'Stash' : 'Connect Stash'}</button>
-            {#if stashProblem}<p class="warn">{stashProblem}</p>{/if}
-          </div>
-        {/if}
-      </div>
-      {#if active}{@render tools()}{/if}
+      {#if items.length}<Search bind:f bind:open={() => pop === 'filter', (v) => (pop = v ? 'filter' : '')} {on} ctx={{ items, deck, lists }} hint={hint('search')} ondown={() => go(cards()[0])} />{/if}
+      <span class="end">
+        <span class="popper">
+          <button aria-expanded={pop === 'sources'} class:warnb={offline.length || stashProblem} title="The folders and the Stash the library lists" onclick={() => (pop = pop === 'sources' ? '' : 'sources')} data-testid="lib-sources">Sources</button>
+          {#if pop === 'sources'}
+            <div class="pop" use:inside data-testid="folders">
+              {#each folders as f (f)}
+                <div class="src"><span><span class="mono">{f}</span><small>{count(folderItems.filter((i) => i.folder === f).length, 'item')}</small></span><button title="Remove the folder from the library; no file is deleted" onclick={() => removeFolder(f)}>Remove</button></div>
+                {#if offline.includes(f)}<p class="warn" data-testid="offline">The folder is offline, so its items are listed as last scanned.</p>{/if}
+              {/each}
+              {#if scans}<button class="add" title="Its subfolders are scanned too" disabled={picking} onclick={addFolder}>Add folder</button>{/if}
+              <button onclick={() => { pop = ''; onstash(); }} data-testid="stash-open">{stashSet ? 'Stash' : 'Connect Stash'}</button>
+              {#if stashProblem}<p class="warn">{stashProblem}</p>{/if}
+            </div>
+          {/if}
+        </span>
+        <i class="rule"></i>
+        {#if active}{@render tools()}{/if}
       </span>
     </div>
-    {#if views.length}
-      <div class="tabs" role="group" aria-label="Views" data-testid="tabs">
-        <button class="bare" aria-pressed={!tab} title="The library with nothing narrowed" onclick={() => show({ ...NONE, ...(tab ? base : s) })} data-testid="tab-home">Home</button>
-        {#each views as v (v.name)}<button class="bare" aria-pressed={tab === v.name} title={tab === v.name && !sameShown(v, now) ? 'Go back to the view as saved. Its menu has Update' : 'Show the view'} onclick={() => show(v, v.name)} oncontextmenu={(e) => context(e, 'tab', { view: v.name })} data-testid="tab">{v.name}{#if tab === v.name && !sameShown(v, now)}<span class="changed" aria-label="changed"></span>{/if}</button>{/each}
+    {#if items.length}
+      <div class="under">
+        <div class="tabs" role="group" aria-label="Places" data-testid="tabs" bind:this={tabsEl} onwheel={(e) => { if (e.deltaY) tabsEl.scrollLeft += e.deltaY; }}>
+          {@render place('', 'Home', '', 'The library with nothing narrowed')}
+          {@render place('lists', 'Lists', lists.length || '', 'The lists, each in an order of its own')}
+          {@render place('stats', 'Statistics', '', 'What was played and what is in the library')}
+          {@render place('problems', 'Problems', wrong || '', 'Files that cannot be read, beans for another video, the same video twice')}
+          {#if views.length}<i class="rule"></i>{/if}
+          {#each views as v (v.name)}<button class="bare" aria-pressed={view === v.name} title={view === v.name && changed ? 'Go back to the view as saved' : 'Show the view'} onclick={() => show(v, `view:${v.name}`)} oncontextmenu={(e) => context(e, 'tab', { view: v.name })} data-testid="tab">{v.name}{#if view === v.name && changed}<span class="changed" aria-label="changed"></span>{/if}</button>{/each}
+        </div>
+        <span class="controls" class:gone={page}>
+          {#if !list}<button class="bare quiet" title="Play the items shown in a random order" disabled={!rows.length} onclick={shuffle} data-testid="lib-shuffle">Shuffle</button>{/if}
+          <select title="Part the grid into groups" aria-label="Groups" value={s.group} onchange={(e) => { s.group = e.currentTarget.value; reorder(); }} data-testid="lib-group">{#each Object.entries(GROUPS) as [k, name]}<option value={k}>{name}</option>{/each}</select>
+          <span class="sort"><select title="Sort order" aria-label="Sort order" value={sort} onchange={(e) => sortBy(e.currentTarget.value)} data-testid="lib-sort">{#each Object.entries(SORTS) as [k, name]}{#if k !== 'hand' || f.list}<option value={k}>{name}</option>{/if}{/each}</select>
+          {#if sort === 'random'}<button class="icon" title="Draw another random order" aria-label="Draw another random order" onclick={() => sortBy('random')} data-testid="lib-rev"><Glyph name="dice" /></button>
+          {:else}<button class="icon" title="Reverse the order" aria-label="Reverse the order" onclick={() => { s.rev = !s.rev; reorder(); }} data-testid="lib-rev" data-up={upward(sort) !== s.rev}><Glyph name={upward(sort) !== s.rev ? 'up' : 'down'} /></button>{/if}</span>
+          {#if !lines}<Bar bind:value={s.size} min={SIZE.min} max={SIZE.max} step={10} w={80} title="Card size" aria-label="Card size" data-testid="lib-size" />{/if}
+          <span class="views seg" role="group" aria-label="Layout">
+            {#each Object.entries(LAYOUTS) as [k, name] (k)}<button aria-pressed={s.view === k} title={name} aria-label={name} onclick={() => (s.view = k)} data-testid="view-{k}"><svg viewBox="0 0 16 16"><path d={ICONS[k]} /></svg></button>{/each}
+          </span>
+        </span>
       </div>
     {/if}
-    {#if on.length}<div class="on">{#each on as [name, off]}<span class="pick" data-testid="lib-tag-on">{name}<button class="bare" title="Remove the filter" aria-label="Remove {name}" onclick={off}>×</button></span>{/each}</div>{/if}
     {#if active}{@render notes()}{/if}
     {#if problem}<p class="bad">{problem}</p>{/if}
   </div>
 
   <div class="body" class:beside={about}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="scroll" class:docked={selected.length} oncontextmenu={(e) => !e.target.closest('input, select') && items.length && context(e, 'space')} onfocusin={(e) => { const k = info && cardAt(e.target); if (k) info = k; }} style:margin-top="{hero ? -barH : 0}px" bind:this={gridEl} bind:clientWidth={gw} bind:clientHeight={gh} onscroll={scrolled}>
-    <div class="lhead" bind:clientHeight={headH} bind:this={headEl}>
+  <div class="scroll" class:docked={selected.length} oncontextmenu={(e) => !e.target.closest('input, select') && items.length && !page && context(e, 'space')} onfocusin={(e) => { const k = info && cardAt(e.target); if (k) info = k; }} style:margin-top="{hero ? -barH : 0}px" bind:this={gridEl} bind:clientWidth={gw} bind:clientHeight={gh} onscroll={scrolled}>
+    {#if !items.length}
+      <Empty {loaded} {folders} {stashSet} {progress} {picking} onadd={addFolder} {onstash} onsources={() => (pop = 'sources')} />
+    {:else if page === 'lists'}
+      <h2 class="big">Lists</h2>
+      {#await import('./Lists.svelte') then { default: Lists }}<Lists lists={lists.map((name) => ({ name, rows: inList(name) }))} onopen={openList} onplay={(l) => open(l[0].item, null, l.map((r) => r.item))} onmenu={(e, name) => context(e, 'list', { list: name })} onnew={(e) => under(e, 'new-list')} />{/await}
+    {:else if page === 'stats'}
+      {#await import('./Stats.svelte') then { default: Stats }}<Stats {deck} watched={loadWatched()} oninfo={(i) => (info = i.key)} onfilter={only} />{/await}
+    {:else if page === 'problems'}
+      {#await import('./Problems.svelte') then { default: Problems }}<Problems list={problems} {scanning} fixes={editable} oninfo={(i) => (info = i.key)} onfix={edit} onfolder={removeFolder} onscan={refresh} />{/await}
+    {/if}
+    <div class="lhead" class:gone={page || !items.length} bind:clientHeight={headH}>
       {#if hero}
-        <div class="hero" style:padding-top="{barH + 16}px" data-testid="hero" role="presentation" oncontextmenu={(e) => cardMenu(e, hero)}>
-          <span class="frame"><Pic item={hero} strip={heroCard.strip} /></span>
-          <div class="said">
-            <h3>{heroCard.title}</h3>
-            <p>{heroLine}</p>
-            {#if heroCard.strip}<Strip strip={heroCard.strip} w={Math.min(560, inner)} h={27} progress={going ? heroCard.progress : null} />{/if}
-            <button class="go" onclick={(e) => open(hero, e.currentTarget.closest('.hero').querySelector('.frame'))}>{going ? 'Resume' : 'Play'}</button>
-          </div>
-        </div>
+        <Hero item={hero} st={heroOf.st} card={heroOf.card} w={inner} room={barH} onplay={(frame, at) => open(hero, frame, undefined, at)} onpick={(name) => change([hero], { pick: name }, 'another script picked')} oninfo={() => (info = hero.key)} onmenu={(e) => cardMenu(e, hero)} />
+      {/if}
+      {#if f.list}
+        <ListHead name={f.list} {rows} sorted={handy} onplay={() => open(rows[0].item)} onshuffle={shuffle} onmenu={(e) => under(e, 'list', { list: f.list })} onorder={() => sortBy('hand')} />
       {/if}
       {#if arranging && plain}
-        <div class="arrange" data-testid="arrange">
-          <label class="line big"><span class="what">Big picture</span><span class="n">The item played last, or the newest one</span><input type="checkbox" checked={here.hero} onchange={(e) => arrange({ hero: e.currentTarget.checked })} data-testid="hero-on" /></label>
-          {#each homeRows as r, i (r.id)}
-            <div class="line" data-row={r.id} data-testid="arrange-row">
-              <span class="grip" aria-hidden="true" title="Drag to move the row" onpointerdown={(e) => { e.preventDefault(); dragging = r.id; }}><Glyph name="grip" /></span>
-              <span class="what">{rowName(r.id)}{#if !ROWS[r.id]}<small>{r.id.startsWith('view:') ? 'View' : 'List'}</small>{/if}</span>
-              <span class="minis">{#each r.items.slice(0, 8) as item (item.key)}<span class="mini"><Pic {item} /></span>{:else}<span class="dim">Empty, so it does not show</span>{/each}</span>
-              <span class="btns">
-                <button class="icon up" title="Move up" aria-label="Move {rowName(r.id)} up" disabled={!i} onclick={() => moveRow(r.id, -1)}><Glyph name="up" /></button>
-                <button class="icon down" title="Move down" aria-label="Move {rowName(r.id)} down" disabled={i === homeRows.length - 1} onclick={() => moveRow(r.id, 1)}><Glyph name="down" /></button>
-                <button class="icon" title="Remove the row" aria-label="Remove {rowName(r.id)}" onclick={() => arrange({ rows: here.rows.filter((id) => id !== r.id) })} data-testid="row-remove"><Glyph name="close" /></button>
-              </span>
-            </div>
-          {/each}
-          <div class="ends">
-            {#if spare.length}<select value="" aria-label="Add a row" onchange={(e) => { arrange({ rows: [...here.rows, e.currentTarget.value] }); e.currentTarget.value = ''; }} data-testid="row-add"><option value="" hidden>Add a row</option>{#each spare as [name, ids]}<optgroup label={name}>{#each ids as id}<option value={id}>{rowName(id)}</option>{/each}</optgroup>{/each}</select>{/if}
-            <span class="gap"></span>
-            <button title="Put back the rows {s.view === 'wall' ? 'the wall' : 'the shelves'} had at first" onclick={() => (home = { ...home, [s.view]: HOME[s.view] })} data-testid="arrange-reset">Reset</button>
-            <button class="go" onclick={() => (arranging = false)} data-testid="arrange-done">Done</button>
-          </div>
-        </div>
+        {#await import('./Arrange.svelte') then { default: Arrange }}<Arrange {here} rows={homeRows} {spare} layout={{ wall: 'the wall', shelves: 'the shelves', list: 'the list' }[s.view]} onchange={arrange} onreset={() => (home = { ...home, [s.view]: HOME[s.view] })} ondone={() => (arranging = false)} />{/await}
       {:else}
         {#each homeRows as r (r.id)}{#if r.items.length}{@render row(r)}{/if}{/each}
       {/if}
-      {#if items.length}<h2 class="head"><span data-testid="lib-count">{tab || (plain ? 'All' : 'Found')} <span class="num dim">{rows.length}</span></span>
-        {#if savable}<button class="bare quiet" title="Keep this search, its filters, sort and layout as a tab" onclick={(e) => under(e, 'save', { name: [now.q, ...on.map((o) => o[0])].filter(Boolean).join(', ').slice(0, 60) || SORTS[s.sort] })} data-testid="save-view">Save view</button>{/if}
-        {#if plain && !arranging}<button class="bare quiet" title="Choose the rows above the grid and their order" onclick={customize} data-testid="customize">Customize</button>{/if}</h2>{/if}
-      {#if !loaded}
-        <p class="empty">Scanning…</p>
-      {:else if !items.length}
-        <div class="none">
-          <span class="field" style:mask-image={ditherMask('empty')} style:-webkit-mask-image={ditherMask('empty')}></span>
-          <p class="empty" data-testid="lib-empty">
-            {#if scans && !folders.length && !stashSet}Add a folder with your packs, or with videos and their beans and funscripts.
-            {:else if scans && folders.length}No packs, beans or funscripts in these folders{stashSet ? ' or tagged Paw in Stash' : ''}. A video is listed only with a bean or funscript of the same name.
-            {:else if stashSet}Stash has no scene tagged Paw.
-            {:else}Connect Stash, or open a file.{android ? ' Android gives an app no folder to scan, so the library has only Stash.' : ''}{/if}
-          </p>
-          <span class="starts">
-            {#if scans}<button class="go" disabled={picking} onclick={addFolder}>Add folder</button>{/if}
-            {#if !stashSet}<button class:go={!scans} onclick={onstash}>Connect Stash</button>{/if}
-          </span>
-        </div>
-      {:else if !rows.length}
-        <p class="empty">Nothing matches.</p>
+      {#if items.length && !(list && !words && !on.length)}<h2 class="head"><span class="found" data-testid="lib-count">{view || (plain ? 'All' : 'Found')} <span class="num dim">{rows.length}</span></span>
+        {#if hits.length}<span class="hits">Only {#each hits as h (h.key + h.name)}<button class="bare" title="Show only the items with this {h.key}" onclick={() => Object.assign(f, h.set, { q: '' })} data-testid="lib-hit"><small>{h.key}</small> {h.name} <span class="num">{h.n}</span></button>{/each}</span>{/if}
+        {#if progress?.of}<span class="num dim" role="status" data-testid="scan-more">Reading {progress.read} of {progress.of}</span>{/if}
+        <span class="acts">
+        {#if viewNow}{#if changed}<button class="bare quiet" title="Keep what is shown now in this view" onclick={() => updateView(view)} data-testid="view-update">Update view</button>{/if}<button class="bare quiet" aria-haspopup="menu" title="Rename or delete the view" onclick={(e) => under(e, 'tab', { view })} data-testid="view-edit">Edit view</button>{/if}
+        {#if savable}<button class="bare quiet" title="Keep this search, its filters, sort and layout as a tab" onclick={(e) => under(e, 'save', { name: [words, ...on.map((o) => o[0])].filter(Boolean).join(', ').slice(0, 60) || (s.group ? GROUPS[s.group] : SORTS[sort]) })} data-testid="save-view">Save view</button>{/if}
+        {#if plain && !arranging}<button class="bare quiet" title="Choose the rows above the grid and their order" onclick={customize} data-testid="customize">Customize</button>{/if}</span></h2>{/if}
+      {#if items.length && !rows.length && !(list && !words && !on.length)}
+        <div class="nothing"><p>Nothing matches{words ? ` “${words}”` : ''}{on.length ? ` with ${on.map((o) => o[0]).join(', ')}` : ''}.</p><button onclick={() => { f = { ...NONE, list: f.list }; }} data-testid="lib-reset">Clear the search and the filters</button></div>
       {/if}
     </div>
-    <div class="grid" style:height="{Math.ceil(rows.length / cols) * rh}px" data-testid="grid">
-      {#each shown as r, i (listKey(r.item))}
-        {@const n = first * cols + i}
-        <div class="cell" style:left="{(n % cols) * (cw + gap)}px" style:top="{Math.floor(n / cols) * rh}px" role="presentation" oncontextmenu={(e) => cardMenu(e, r.item)}>
-          <Card item={r.item} card={r.card} w={cw} {mode} selected={sel.has(r.item.key)} {details} onopen={(i, frame, e) => pressed(e, i, frame, rows.map((x) => x.item))} />
+    {#if !page && rows.length}
+    {#if lines}<div class="cols" style:grid-template-columns={columns.grid} style:height="{COLS}px" data-testid="columns"><span></span>{#each columns.c as c (c.id)}{#if c.sort}<button class="bare" class:num={c.num} aria-pressed={sort === c.sort} title={sort === c.sort ? 'Reverse the order' : `Sort by ${SORTS[c.sort].toLowerCase()}`} onclick={() => { if (sort === c.sort) { s.rev = !s.rev; reorder(); } else sortBy(c.sort); }} data-testid="col-{c.id}">{c.name}{#if sort === c.sort}<Glyph name={upward(sort) !== s.rev ? 'up' : 'down'} size={9} />{/if}</button>{:else}<span>{c.name}</span>{/if}{/each}</div>{/if}
+    <div class="grid" class:handy class:dragged={lift?.at >= 0} style:height="{heightOf(blocks)}px" bind:this={cellsEl} data-testid="grid" role="presentation" ondragstart={(e) => e.preventDefault()}>
+      {#each shown as b (b.block.name)}
+        <div class="block" style:top="{b.block.y}px" style:height="{b.block.h}px">
+          {#if b.block.name}<h3 class="gh" style:height="{HEAD}px" style:top="{lines ? COLS : 0}px" data-testid="group"><select class="jump" aria-label="Go to a group" title="Go to another group" value={b.block.name} onchange={(e) => { const to = e.currentTarget.value; e.currentTarget.value = b.block.name; toGroup(to); }}>{#each blocks as x (x.name)}<option>{x.name}</option>{/each}</select><span class="num dim">{b.block.rows.length}</span></h3>{/if}
+          {#each b.cards as r, i (listKey(r.item))}
+            {@const n = b.first + i}
+            <div class="cell" class:lifted={lift?.at >= 0 && lift.keys.includes(r.item.key)} style:width={lines ? '100%' : null} style:left="{(n % cols) * (cw + gap)}px" style:top="{b.block.head + Math.floor(n / cols) * rh}px" role="presentation" onpointerdown={(e) => grab(e, r)} oncontextmenu={(e) => cardMenu(e, r.item)}>
+              {#if lines}<Line item={r.item} card={r.card} st={r.st} cols={columns} {words} selected={sel.has(r.item.key)} onopen={(i, frame, e) => pressed(e, i, frame, rows.map((x) => x.item))} />
+              {:else}<Card item={r.item} card={r.card} w={cw} {mode} {words} selected={sel.has(r.item.key)} {details} onopen={(i, frame, e) => pressed(e, i, frame, rows.map((x) => x.item))} />{/if}
+            </div>
+          {/each}
         </div>
       {/each}
+      {#if lift?.at >= 0}<i class="mark0" style:left="{lift.px}px" style:top="{lift.py}px" style:width={lines ? '100%' : '3px'} style:height={lines ? '3px' : `${rh - gap}px`} data-testid="drop-mark"></i>{/if}
     </div>
+    {/if}
   </div>
   {#if about}
     <Info item={about.item} st={about.st} card={about.card} onclose={closeInfo} onedit={canEdit(about.item) ? () => edit(about.item) : null}
@@ -584,6 +646,7 @@
         {#if one && resumeAt(st, length)}<button class="bare item" role="menuitem" title="Forget the position, so it starts at the beginning" onclick={done(() => change(on, MARK.stop, 'removed from Continue'))} data-testid="menu-stop"><span>Remove from Continue</span></button>{/if}
         <button class="bare item" role="menuitem" onclick={done(() => favour(on))} data-testid="menu-fav"><span>{all(on, (x) => x?.fav) ? 'Remove from favourites' : 'Add to favourites'}</span></button>
         <button class="bare item" role="menuitem" onclick={() => { typed = ''; menu = { ...menu, kind: 'lists' }; }} data-testid="menu-list"><span>Add to list…</span><span class="key">L</span></button>
+        {#if f.list && all(on, (x) => x?.lists?.includes(f.list))}<button class="bare item" role="menuitem" onclick={done(() => unlist(on, f.list))} data-testid="menu-unlist"><span>Remove from {f.list}</span></button>{/if}
         <hr />
         {#if one && canEdit(one)}<button class="bare item" role="menuitem" onclick={done(() => edit(one))} data-testid={one.kind === 'stash' ? 'menu-tags' : 'menu-edit'}><span>{one.kind === 'stash' ? 'Edit tags…' : one.kind === 'pack' ? 'Edit pack…' : 'Make a pack…'}</span></button>{/if}
         {#if one}<button class="bare item" role="menuitem" onclick={done(() => flip(one.key))} data-testid="menu-select"><span>Select</span><span class="key">Ctrl+click</span></button>
@@ -592,9 +655,14 @@
         <p class="about">{menu.items.length === 1 ? menu.items[0].title : `${menu.items.length} items`}</p>
         {@render listLines(menu.items)}
         {@render nameForm('New list', 'Add')}
+      {:else if menu.kind === 'list'}
+        {@const name = menu.list}
+        {#if list !== name}<button class="bare item" role="menuitem" onclick={done(() => openList(name))}><span>Open</span></button>{/if}
+        <button class="bare item" role="menuitem" onclick={() => { typed = name; menu = { ...menu, kind: 'rename-list' }; }} data-testid="list-rename"><span>Rename…</span></button>
+        <button class="bare item" role="menuitem" title="The items stay in the library" onclick={done(() => removeList(name))} data-testid="list-delete"><span>Delete</span></button>
       {:else if menu.kind === 'tab'}
         {@const v = menu.view}
-        <button class="bare item" role="menuitem" disabled={sameShown(views.find((x) => x.name === v), now)} title="Keep the search, filters, sort and layout shown now in this view" onclick={done(() => { keep(views.map((x) => (x.name === v ? { name: v, ...now } : x)), home, `View ${v}: updated`); tab = v; })} data-testid="tab-update"><span>Update to what is shown</span></button>
+        <button class="bare item" role="menuitem" disabled={sameShown(views.find((x) => x.name === v), now)} title="Keep the search, filters, sort and layout shown now in this view" onclick={done(() => updateView(v))} data-testid="tab-update"><span>Update to what is shown</span></button>
         <button class="bare item" role="menuitem" onclick={() => { typed = v; menu = { ...menu, kind: 'rename' }; }} data-testid="tab-rename"><span>Rename…</span></button>
         <button class="bare item" role="menuitem" onclick={done(() => removeView(v))} data-testid="tab-delete"><span>Delete</span></button>
       {:else if menu.kind === 'space'}
@@ -602,7 +670,7 @@
         <button class="bare item" role="menuitem" disabled={!rows.length} onclick={done(() => (sel = new Set(rows.map((r) => r.item.key))))}><span>Select all</span><span class="key">Ctrl+A</span></button>
         <button class="bare item" role="menuitem" disabled={!undos.length} onclick={done(undo)}><span>Undo</span><span class="key">Ctrl+Z</span></button>
       {:else}
-        {@render nameForm('Name', menu.kind === 'rename' ? 'Rename' : views.some((v) => v.name === typed.trim()) ? 'Replace' : 'Save')}
+        {@render nameForm('Name', menu.kind === 'new-list' ? 'Make' : menu.kind !== 'save' ? 'Rename' : views.some((v) => v.name === typed.trim()) ? 'Replace' : 'Save')}
       {/if}
     </Menu>
   {/key}{/if}
@@ -610,83 +678,85 @@
 
 <svelte:window onfocus={() => active && refresh()}
   onpointerdown={(e) => { if (menu && !e.target.closest?.('.menu')) menu = null; if (pop && !e.target.closest?.('.popper')) pop = ''; }}
-  onpointermove={dragRow} onpointerup={() => (dragging = null)} onpointercancel={() => (dragging = null)}
-  onkeydown={keys} onblur={() => (menu = null)} />
+  onpointermove={drag} onpointerup={() => drop(true)} onpointercancel={() => drop(false)}
+  onkeydowncapture={typing} onkeydown={keys} onblur={() => { menu = null; drop(false); }} />
 
 <style>
   .library { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .top0 { position: relative; z-index: 3; background: var(--bg); padding-bottom: .5rem; }
-  .lit .top0 { background: linear-gradient(color-mix(in srgb, var(--bg-sunken) 80%, transparent), transparent); }
-  .top0 > p, .on { margin: .3rem 16px 0; }
+  .top0 { position: relative; z-index: 3; background: var(--bg); padding-bottom: .3rem; }
+  .lit .top0 { background: linear-gradient(color-mix(in srgb, var(--bg-sunken) 86%, transparent), color-mix(in srgb, var(--bg-sunken) 68%, transparent) 78%, transparent); }
+  .top0 > p { margin: .3rem 16px 0; }
   .top0 > :global(.status) { display: block; margin: 0 16px; }
   .top0 > :global(.status .note) { padding-top: .5rem; }
-  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .7rem 16px 0; }
-  .group { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
-  .end { margin-left: auto; justify-content: flex-end; }
-  .bar h1 { flex: none; width: 10.6rem; }
-  .bar :global(button:not(.bare, .icon, .seg *)), .popper > :global(button) { padding-inline: .75rem; }
-  .bar > input { flex: 1 1 6rem; max-width: 26rem; min-width: 0; }
-  .bar > input:focus { border-color: var(--highlight); outline: none; }
+  .bar { display: flex; gap: .6rem 1.4rem; align-items: center; padding: .7rem 16px 0; }
+  .bar h1 { flex: none; }
+  .bar > :global(.search) { flex: 1 1 20rem; max-width: 54rem; }
+  .end { display: flex; align-items: center; gap: .4rem; margin-left: auto; }
+  .end :global(button:not(.bare)) { padding-inline: .7rem; }
+  .end :global(button:not(.bare, .live, .stop, [aria-expanded=true], [aria-pressed=true], :active)) { background: none; }
+  .rule { flex: none; width: 1px; height: 1.2rem; margin: 0 .5rem; background: var(--line-3); }
   .warnb { color: var(--warn); }
-  .views button { width: 2.4rem; padding: 0; }
-  .views svg { width: 16px; height: 16px; fill: currentColor; }
   .popper { position: relative; }
-  .pop { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; width: 17rem; padding: .8rem; display: grid; gap: .55rem; background: var(--bg-raised); border: 1px solid var(--line-3); box-shadow: 0 8px 24px rgb(0 0 0 / .6); }
-  .pop.wide { width: min(26rem, 90vw); }
-  .right .pop { left: auto; right: 0; }
-  .pop label { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: center; color: var(--tx-mut); font-size: .9rem; }
-  .pop label.check { display: flex; gap: .5rem; color: var(--tx); }
+  .pop { position: absolute; z-index: 10; top: calc(100% + 4px); right: 0; width: min(28rem, calc(100vw - 16px)); padding: .8rem; display: grid; gap: .55rem; background: var(--bg-raised); border: 1px solid var(--line-3); box-shadow: 0 8px 24px rgb(0 0 0 / .6); }
   .src { display: flex; align-items: center; gap: .6rem; }
-  .src .mono { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .on { display: flex; flex-wrap: wrap; gap: .4rem; }
-  .pick { display: inline-flex; align-items: center; height: 1.8rem; padding-left: .55rem; font-size: .85rem; background: var(--bg-card); border: 1px solid var(--line-2); color: var(--tx-hi); }
-  .pick button { height: 100%; padding: 0 .5rem; margin-left: .3rem; border: 0; background: none; color: var(--tx-mut); }
-  .pick button:hover { color: var(--bad); }
-  .scroll { flex: 1; min-height: 12rem; overflow-y: auto; overflow-x: hidden; padding: 0 16px 16px; }
-  .lhead { display: flow-root; }
-  h2 { font-size: 1.05rem; font-weight: 500; color: var(--tx-hi); margin: .6rem 0 .5rem; }
-  .row { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 10px; margin-bottom: .3rem; scrollbar-width: thin; }
-  .wall .row { gap: 4px; }
-  .rcell { flex: none; }
-  .hero { position: relative; margin: 0 -16px .6rem; padding: 0 16px 1.6rem; min-height: clamp(17rem, 42vh, 26rem); display: flex; align-items: flex-end; overflow: hidden; }
-  .hero .frame { position: absolute; inset: 0 0 0 30%; overflow: hidden; }
-  .hero::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, var(--bg) 30%, color-mix(in srgb, var(--bg) 50%, transparent) 60%, transparent 85%), linear-gradient(transparent 65%, var(--bg)); }
-  .said { position: relative; z-index: 1; max-width: 100%; }
-  .said h3 { font-size: clamp(1.6rem, 3vw, 2.5rem); line-height: 1.1; font-weight: 500; color: var(--tx-hi); max-width: 22em; }
-  .said p { margin: .4rem 0 .9rem; }
-  .go { min-height: 2.8rem; padding: 0 1.8rem; font-size: .8rem; }
-  .said .go { margin-top: 1rem; }
-  .grid { position: relative; }
-  .cell { position: absolute; }
-  .body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .sort { display: inline-flex; }
-  .sort select { width: 8.8rem; }
-  .tabs { display: flex; gap: .2rem; margin: .35rem 16px 0; overflow-x: auto; scrollbar-width: none; }
-  .tabs button { flex: none; position: relative; max-width: 16rem; padding: .35rem .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-mut); }
-  .tabs button:first-child { margin-left: -.7rem; }
+  .src > span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--tx-hi); }
+  .src small { display: block; color: var(--tx-mut); }
+  /* where to go, and at the right how it is laid out: quiet beside the search */
+  .under { display: flex; align-items: center; gap: .3rem 1.6rem; margin: .45rem 16px 0; }
+  .tabs { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; margin-left: -.7rem; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { flex: none; position: relative; max-width: 16rem; padding: .45rem .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tx-mut); }
   .tabs button:hover, .tabs button[aria-pressed=true] { color: var(--tx-hi); }
   .tabs button[aria-pressed=true]::after { content: ''; position: absolute; left: .7rem; right: .7rem; bottom: 0; height: 2px; background: var(--highlight); }
   .tabs button:focus-visible { outline-offset: -2px; }
+  .tabs b { margin-left: .4rem; font: 400 .75em var(--mono); color: var(--tx-mut); }
+  .tabs [data-testid=tab-problems] b { color: var(--warn); }
   .changed { display: inline-block; width: 6px; height: 6px; margin-left: .45rem; vertical-align: .1em; background: var(--highlight); }
-  .head { display: flex; align-items: center; gap: 1.1rem; }
-  .head > :first-child { margin-right: auto; }
+  .controls { flex: none; display: flex; align-items: center; gap: .3rem 1rem; }
+  .controls.gone { visibility: hidden; }
+  .controls select { font: 500 .72rem/1 var(--mono); letter-spacing: .02em; field-sizing: content; min-height: 2rem; padding: 0 1.4rem 0 .4rem; background-color: transparent; border-color: transparent; background-position: calc(100% - .3rem) 50%; }
+  .controls select:hover { border-color: var(--reality); }
+  .sort { display: inline-flex; align-items: center; }
+  .sort .icon:not(.bare) { width: 1.8rem; min-height: 2rem; }
+  .views button:not(.bare) { width: 2.2rem; min-height: 2rem; padding: 0; }
+  .views svg { width: 16px; height: 16px; fill: currentColor; }
+  .scroll { flex: 1; min-height: 12rem; overflow-y: auto; overflow-x: hidden; overflow-anchor: none; padding: 0 16px 16px; }
+  .lhead { display: flow-root; }
+  .lhead.gone { display: none; }
+  h2 { font-size: 1.05rem; font-weight: 500; color: var(--tx-hi); margin: .6rem 0 .5rem; }
+  .big { margin: 1rem 0 1.2rem; font-size: clamp(1.7rem, 3.6vw, 3rem); line-height: 1.08; letter-spacing: -.01em; }
+  .row { display: flex; gap: 14px; overflow-x: auto; margin-bottom: .3rem; }
+  .row::-webkit-scrollbar-thumb { background-color: transparent; } /* a row's own bar shows while it is pointed at */
+  .row:hover::-webkit-scrollbar-thumb, .row:focus-within::-webkit-scrollbar-thumb { background-color: var(--line-4); }
+  .wall .row { gap: 4px; }
+  .rcell { flex: none; }
+  .grid { position: relative; }
+  .block { position: absolute; left: 0; right: 0; }
+  .cell { position: absolute; }
+  /* the heading of a group stays at the top while its cards pass under it */
+  .gh { position: sticky; z-index: 2; display: flex; align-items: center; gap: .3rem; margin: 0 -16px; padding: 0 16px; font-size: 1.25rem; font-weight: 500; color: var(--tx-hi); background: var(--bg); }
+  .jump { field-sizing: content; max-width: 80%; min-height: 2.2rem; padding: 0 1.6rem 0 0; font-size: inherit; background-color: transparent; border: 0; background-position: calc(100% - .4rem) 50%; }
+  .cols { position: sticky; z-index: 3; top: 0; display: grid; align-items: center; gap: 0 1rem; margin: 0 -16px; padding: 0 calc(16px + .6rem) 0 16px; background: var(--bg); border-bottom: 1px solid var(--line-3); font: 500 .7rem/1 var(--mono); letter-spacing: .02em; text-transform: uppercase; color: var(--tx-mut); }
+  .cols button { display: flex; align-items: center; gap: .35rem; height: 100%; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+  .cols .num { justify-content: flex-end; }
+  .cols button:hover, .cols button[aria-pressed=true] { color: var(--tx-hi); }
+  .handy .cell { cursor: grab; }
+  .handy :global(.cell button) { cursor: inherit; }
+  .dragged .cell { pointer-events: none; }
+  .lifted { opacity: .3; }
+  .mark0 { position: absolute; z-index: 2; background: var(--highlight); pointer-events: none; }
+  .body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.1rem; min-height: 1.8rem; }
+  .found { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hits { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; color: var(--tx-mut); font-size: .9rem; font-weight: 400; }
+  .hits button { padding: .15rem .55rem; background: var(--bg-card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--tx-hi); }
+  .hits button:hover { box-shadow: inset 0 0 0 1px var(--reality); }
+  .hits small { color: var(--tx-mut); }
+  .head .acts { display: flex; gap: 1.1rem; margin-left: auto; }
   .quiet { flex: none; padding: .3rem 0; font: 500 .72rem/1 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--tx-mut); }
-  .quiet:hover { color: var(--tx-hi); }
+  .quiet:not(:disabled):hover { color: var(--tx-hi); }
   .all:hover { color: var(--highlight); }
+  .nothing { display: grid; justify-items: start; gap: 1rem; padding: 8vh 0; font-size: 1.3rem; color: var(--tx-hi); overflow-wrap: anywhere; }
   .docked { padding-bottom: 6rem; }
-  .arrange { margin: .6rem 0 1.2rem; border: 1px solid var(--line-2); }
-  .line { display: grid; grid-template-columns: 1.2rem 11rem minmax(0, 1fr) auto; align-items: center; gap: 0 .8rem; min-height: 4.2rem; padding: 0 .6rem 0 .9rem; border-bottom: 1px solid var(--line-1); background: var(--bg); }
-  .big { grid-template-columns: 1fr auto auto; cursor: pointer; min-height: 3.2rem; padding-right: 1rem; }
-  .what { color: var(--tx-hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .what small { margin-left: .5rem; color: var(--tx-mut); }
-  .grip { color: var(--line-4); cursor: grab; touch-action: none; line-height: 0; padding: 1.2rem 0; }
-  .grip:hover { color: var(--tx-hi); }
-  .minis { display: flex; gap: 4px; overflow: hidden; }
-  .mini { flex: none; position: relative; width: 96px; height: 54px; overflow: hidden; background: var(--bg-sunken); }
-  .btns { display: flex; }
-  .ends { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; padding: .8rem .9rem; }
-  .ends .go { min-height: 2.2rem; padding: 0 1.2rem; }
-  .ends .gap { flex: 1; }
   .dock { position: absolute; z-index: 5; left: 0; right: 0; bottom: .9rem; display: grid; justify-items: center; gap: .5rem; padding: 0 1rem; pointer-events: none; container-type: inline-size; }
   .beside .dock { right: min(26rem, 100%); }
   .dock > * { pointer-events: auto; background: var(--bg-raised); border: 1px solid var(--line-3); box-shadow: 0 8px 24px rgb(0 0 0 / .6); }
@@ -704,22 +774,15 @@
     .chosen > :not(.many, .go, .clear), .chosen > :global(.stars) { order: 2; }
     .many { margin: 0 auto 0 .3rem; }
   }
-  @media (max-width: 520px) { .sort select { width: 7.8rem; } }
   .rates { padding: 0 .5rem; }
   .name { display: flex; gap: .4rem; padding: .35rem .7rem; }
   .name input { flex: 1; min-width: 0; }
   .name input:focus { border-color: var(--highlight); outline: none; }
   @media (prefers-reduced-motion: no-preference) { .toast, .chosen { animation: rise .14s ease-out; } }
   @keyframes rise { from { opacity: 0; translate: 0 8px; } }
-  @media (max-width: 720px) {
-    .line:not(.big) { grid-template-columns: 1.2rem minmax(0, 1fr) auto; }
-    .minis, .big .n { display: none; }
-    .line { min-height: 3.2rem; }
-    .beside .dock { right: 0; }
-  }
-  .none { display: grid; justify-items: center; gap: 1.1rem; padding: 12vh 1rem 3rem; text-align: center; }
-  .none .field { width: 576px; aspect-ratio: 16 / 9; background: linear-gradient(90deg, var(--reality), var(--intent), var(--highlight)); mask-size: 100% 100%; -webkit-mask-size: 100% 100%; opacity: .7; }
-  @media (max-width: 620px) { .none .field { width: 288px; } }
-  .none .empty { max-width: 36rem; font-size: 1.15rem; color: var(--tx); }
-  .starts { display: flex; gap: .6rem; }
+  @media (max-width: 1100px) { .under { flex-wrap: wrap; } .controls.gone { display: none; } .tabs { flex-basis: 100%; } .controls { flex: 1 1 100%; min-width: 0; } .controls :is(.sort, select) { min-width: 0; } .controls .views { margin-left: auto; } }
+  @media (max-width: 900px) { .bar { flex-wrap: wrap; } .bar > :global(.search) { order: 1; flex-basis: 100%; max-width: none; } }
+  @media (max-width: 560px) { .bar h1 { display: none; } .bar .end { width: 100%; justify-content: space-between; } .end .rule { display: none; } .end :global(button:not(.bare)) { padding-inline: .5rem; } .controls :global(.bar) { display: none; } .controls { gap: .3rem .5rem; } }
+  @media (min-width: 1100px) { .beside .scroll { margin-right: 26rem; } } /* beside the cards where there is room, else over them */
+  @media (max-width: 720px) { .beside .dock { right: 0; } }
 </style>

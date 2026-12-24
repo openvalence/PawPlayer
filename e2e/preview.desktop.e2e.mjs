@@ -49,7 +49,7 @@ try {
   // a fake device plays it
   ifc.reply.StartScanning = (b) => { setTimeout(() => ifc.send({ DeviceAdded: STROKER }), 50); return { Ok: { Id: b.Id } }; };
   await P.keyboard.press('d');
-  await P.selectOption('#bridge', 'intiface');
+  await P.check('[data-testid=bridge-intiface]');
   await P.fill('[data-testid=device-url]', ifc.url);
   await P.press('[data-testid=device-url]', 'Enter');
   await P.waitForSelector('[data-testid=device-list] [aria-selected=true]');
