@@ -25,7 +25,7 @@
     for (const id of Object.keys(PARTS)) if (page.querySelector(`#part-${id}`).offsetTop <= page.scrollTop + 60) here = id;
   }
   const look = $derived(prefs.look), dress = (patch) => set('look', { ...look, ...patch });
-  const OF = { player: ['end', 'hide', 'step', 'skip', 'details', 'wheel', 'glow', 'bar', 'left', 'tall', 'cells', 'span', 'ahead', 'fit', 'sim', 'simAt', 'leave', 'mini', 'deck', 'cue', 'subs'], library: ['openFirst', 'card', 'count'], keys: ['keys'], pad: ['pad'], look: ['look'], file: [] };
+  const OF = { player: ['end', 'hide', 'step', 'skip', 'details', 'wheel', 'glow', 'bar', 'left', 'tall', 'cells', 'span', 'lens', 'ahead', 'fit', 'sim', 'simAt', 'leave', 'mini', 'deck', 'cue', 'subs'], library: ['openFirst', 'card', 'count'], keys: ['keys'], pad: ['pad'], look: ['look'], file: [] };
   const changed = (id) => OF[id].some((k) => JSON.stringify(prefs[k]) !== JSON.stringify(DEFAULTS[k]));
   function reset(id) { for (const k of OF[id]) set(k, DEFAULTS[k]); waiting = said = ''; }
   // ---- the search: every row of the page whose words hold all of what is typed; a key alone finds what has it ----

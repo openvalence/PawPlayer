@@ -15,6 +15,8 @@ const linux = desktop && !android && /Linux/.test(navigator.userAgent);
 /** What decodes the videos, for a message, and what a video it can't decode may need. */
 export const decoder = android ? 'The Android WebView' : windows ? 'WebView2' : linux ? 'WebKitGTK' : desktop ? 'WebKit' : 'The browser';
 export const codecHint = linux ? ' WebKitGTK decodes with GStreamer, so the GStreamer plugin for its codec may be missing.' : '';
+/** What a LAN address that does not answer may need: Android 17 refuses it without this permission (MainActivity.kt asks). */
+export const lanHint = android ? ' PawPlayer needs the Nearby devices permission to reach it: Android Settings > Apps > PawPlayer > Permissions.' : '';
 
 const invoke = (...a) => import('@tauri-apps/api/core').then((m) => m.invoke(...a));
 // what Rust hands over, {files: [{id, name, size, url, path}], missing} -> {files, missing, paths (the files', in order)}
@@ -48,6 +50,9 @@ export function setTitle(text) {
 export function windowFullscreen(on) {
   if (desktop && !android) import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().setFullscreen(on)).catch(() => {});
 }
+
+/** The phone's screen full or not, turned sideways for a wide video (MainActivity.kt). */
+export const phoneFull = (on, wide) => globalThis.PawPhone?.full(on, wide);
 
 /** The window over every other one, or not. */
 export const keepOnTop = (on) => import('@tauri-apps/api/window').then(({ getCurrentWindow }) => getCurrentWindow().setAlwaysOnTop(on));

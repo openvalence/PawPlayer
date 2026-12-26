@@ -3,7 +3,7 @@
 // ?apikey= on media URLs a <video> loads (Stash's session.go reads both).
 import { fpsRational } from '../vendor/paw.js';
 import { addFiles, emptySession } from './load.js';
-import { stashFetch, desktop, android } from './desktop.js';
+import { stashFetch, desktop, android, lanHint } from './desktop.js';
 
 export const SETTINGS = 'pawplayer.stash'; // the localStorage key: {url, apiKey}; in the desktop app only until it moves to Rust
 
@@ -89,7 +89,7 @@ export function stashClient({ url, apiKey }, fetchFn = stashFetch) {
     let r;
     try { r = await fetchFn(base + path, { ...init, headers: { ...init.headers, ...auth } }); } catch (e) {
       if (init.signal?.aborted) throw e; // stopped by the caller, not a network fault
-      throw new Error(`Stash cannot be reached at ${base}.`);
+      throw new Error(`Stash cannot be reached at ${base}.${lanHint}`);
     }
     if (r.status === 401 || r.status === 403) throw new Error(key ? `Stash refused the API key (HTTP ${r.status}).` : `Stash needs an API key (HTTP ${r.status}).`);
     return r;
@@ -220,7 +220,7 @@ export async function checkStash({ url, apiKey }, onstep = () => {}, fetchFn = s
     if (r.status === 401 || r.status === 403 || j?.data?.version) { base = b; open = !!j; break; }
     open = undefined; // something is there, and it is not Stash
   }
-  if (open === null) { say('reach', 'bad', `Nothing answers at ${base}. Check that Stash is running, and the address and port${/^http:\/\/(localhost|127\.|\[::1\])/i.test(base) ? '. localhost is this device itself' : ''}.`); return { url: base, ok: false }; }
+  if (open === null) { say('reach', 'bad', `Nothing answers at ${base}. Check that Stash is running, and the address and port${/^http:\/\/(localhost|127\.|\[::1\])/i.test(base) ? '. localhost is this device itself' : ''}.${lanHint}`); return { url: base, ok: false }; }
   if (open === undefined) { say('reach', 'bad', `What answers at ${base} is not Stash. Its port is 9999 unless it was changed.`); return { url: base, ok: false }; }
   say('reach', 'ok', `Stash answers at ${base}.`);
   if (!open && !key) { say('key', 'bad', 'This Stash has a password, so it needs its API key: Settings > Security > API key in Stash.'); return { url: base, ok: false }; }

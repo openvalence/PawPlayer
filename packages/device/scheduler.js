@@ -19,12 +19,12 @@
 //   end; inside that first move it is somewhere along it (span()). Every command sent blind is limited against the
 //   worst case in that range: stretched to SLOW_MS at least from fully unknown, and to the time EASE_SPEED needs from the
 //   far end; a span keeps its timing and has its target pulled in when that is enough.
-// - Pause: one stop segment along the line for min(STOP_MS, time to the next knot), ending at rest (Phosphor's
-//   stop()); outside a span (inside a transition) it stops where it is, or crawls when that is unknown. Paused seeks (scrub) follow the playhead at most
+// - Pause, or no script any more: one stop segment along the span that runs (never the script's line, which may be another by
+//   then) for min(STOP_MS, what is left of it), ending at rest (Phosphor's stop()); outside a span (inside a transition) it stops where it is, or crawls when that is unknown. Paused seeks (scrub) follow the playhead at most
 //   every scrubMs, at a limited speed: EASE_SPEED for the first one, a jump or another script, until that move has run to
 //   its end; for SETTLE_MS after the stop the clock snapping back to the frame on screen is not a seek.
 // - Edits: the script is read every tick; a new script re-finds the next knot by time, so the next command is
-//   the edited one. Rate changes need nothing: every duration is computed at the rate in force.
+//   the edited one; a line more than SWAP_TOL away where the device is going is met as after a seek. Rate changes need nothing: every duration is computed at the rate in force.
 // - Mapping (Phosphor's applyT): device = lo + (invert ? 1 - n : n) * (hi - lo), n = pos / 100. pos 0 = deepest
 //   = device 0, as Phosphor and buttplug strokers. Everything leaves through out(): clamped to [0, 1], never NaN.
 // - Limits: each command's travel is clamped to maxSpeed (units/s = % of the device's stroke per s; the target is
@@ -41,6 +41,7 @@ export const TRANSITION_MS = 300, SLOW_MS = 1000, STOP_MS = 200, SEEK_TOL_MS = 2
 export const SCRUB_MS = 100, SCRUB_SPEED = 150;   // paused follow: one command per 100 ms, 150 units/s at most
 export const EASE_SPEED = 40;   // units/s of a move that starts motion (switched on, play, a seek): a full stroke takes 2.5 s
 const EASE_STEP_MS = 50;
+const SWAP_TOL = 1 / 3;   // of the stroke: a script that changes by more where the device goes is met with an eased move
 const CREEP_MS = 60000;   // a stop with the position unknown, as the embedded server's (buttplug/src/lib.rs CREEP_MS)
 export const SETTLE_MS = 300;   // after a pause the player's clock settles on the presented frame: not a scrub
 
@@ -79,16 +80,18 @@ export function indexAfter(script, t) {
 
 /**
  * send({pos: 0..1, durMs, why: 'span'|'transition'|'stop'|'scrub', endVel}) does the I/O.
- * tick(now, {script, playing, rate, mediaMs, loop}) once per timer fire; mediaMs is the media time at `now`, loop the
- * {t0, t1} that plays round and round, if any.
+ * tick(now, {script, playing, rate, mediaMs, loop, back}) once per timer fire; mediaMs is the media time at `now`, loop the
+ * {t0, t1} that plays round and round, if any; back (with playing false): the video plays backward, followed as a scrub, and
+ * its end is a pause.
  */
 export function createScheduler({ send }) {
   let c = { ...DEFAULT_CONFIG };
-  let prev = null;          // last observation {now, mediaMs, rate, playing}
+  let prev = null;          // last observation {now, mediaMs, rate, playing, back}
   let script = null;        // the script the cursor indexes
   let cursor = 0;           // next knot to command
   let nextAt = null;        // media ms where the next command starts (a transition's end, else the last knot)
   let lastSendAt = -Infinity, scrubAt = null, scrubOf = null, gentle = true, stoppedAt = -Infinity;
+  let stay = false;         // paused: the playhead's next place is where it is already, not a scrub
   const s = { last: null, count: 0 };   // last: {pos, durMs, why, at (now)}
 
   function emit(now, pos, durMs, why, endVel = 0) {
@@ -117,6 +120,13 @@ export function createScheduler({ send }) {
     if (hi - lo > 0.01) emit(now, s.last.pos, CREEP_MS, 'stop');
     else emit(now, (lo + hi) / 2, STOP_MS, 'stop');
   }
+  /** Come to rest along the span that runs, whatever the script is by now (another one, an edited one, none); else hold. */
+  function rest(now) {
+    const L = s.last, left = L?.why === 'span' ? Math.min(STOP_MS, L.at + L.durMs - now) : 0;
+    const [lo, hi] = s.span(now + left);
+    if (left > 0 && hi - lo <= 0.01) emit(now, (lo + hi) / 2, left, 'stop');
+    else hold(now);
+  }
 
   const easeSpeed = () => (c.maxSpeed > 0 ? Math.min(EASE_SPEED, c.maxSpeed) : EASE_SPEED);
   /** ms a move to p takes at `speed` (units/s) from the far end of [lo, hi]. */
@@ -133,31 +143,26 @@ export function createScheduler({ send }) {
 
   s.configure = (cfg) => { c = { ...c, ...cfg }; };
   s.tick = (now, st) => {
-    const sc = st.script, rate = st.rate > 0 ? st.rate : 1, m = st.mediaMs;
+    const sc = st.script, rate = st.rate > 0 ? st.rate : 1, m = st.mediaMs, here = sc?.length > 0 && Number.isFinite(m);
     const was = prev;
-    prev = { now, mediaMs: m, rate, playing: !!st.playing };
-    if (!sc?.length || !Number.isFinite(m)) { script = null; return; }
-    if (!st.playing) {
-      if (was?.playing && script) {   // pause: stop along the line, at rest
-        // a source change pauses and moves the time in one tick: the device is still on the old line, at the old time
-        const pm = was.mediaMs + (now - was.now) * was.rate, swap = Math.abs(m - pm) > SEEK_TOL_MS;
-        const ls = swap ? script : sc, u = (swap ? pm : m) + (c.latencyMs - c.offsetMs) * was.rate;   // where the device is when this arrives
-        const k = indexAfter(ls, u), d = k < ls.length ? Math.min(STOP_MS, (ls[k].at - u) / was.rate) : STOP_MS;
-        const L = s.last;
-        // on the line only while a span runs (or has only just ended): anywhere else the line may be a stroke away
-        if (L?.why === 'span' && now <= L.at + L.durMs + STOP_MS) emit(now, dev(ls, u + Math.max(0, d) * was.rate), Math.max(MIN_DUR_MS, d), 'stop');
-        else hold(now);
+    prev = { now, mediaMs: m, rate, playing: !!st.playing, back: !!st.back && here };
+    if (!st.playing || !here) {   // no script any more (the project closed, every point deleted) stops it as a pause does
+      const L = s.last, ends = was?.back && !prev.back && L && now < L.at + L.durMs;   // reverse play stops in the middle of a move
+      if ((was?.playing && script) || ends) {   // pause
+        rest(now);
         scrubAt = m; scrubOf = sc; stoppedAt = now;
-      } else if (now - stoppedAt < SETTLE_MS) scrubAt = m;
+      } else if (here && stay) { scrubAt = m; scrubOf = null; }
+      else if (now - stoppedAt < SETTLE_MS) scrubAt = m;
+      else if (!here) { /* nothing to follow */ }
       else if (c.scrub && m !== scrubAt && now - lastSendAt >= SCRUB_MS) {
-        const target = dev(sc, m), [lo, hi] = s.span(now), L = s.last;
+        const target = dev(sc, m), [lo, hi] = s.span(now);
         if (scrubAt == null || sc !== scrubOf || Math.abs(m - scrubAt) > SEEK_TOL_MS) gentle = true;
         else if (L && now >= L.at + L.durMs) gentle = false;
         const speed = gentle ? easeSpeed() : c.maxSpeed > 0 ? Math.min(SCRUB_SPEED, c.maxSpeed) : SCRUB_SPEED;
         emit(now, target, Math.max(SCRUB_MS, msFor(target, lo, hi, speed)), 'scrub');
         scrubAt = m; scrubOf = sc;
       }
-      script = null;
+      script = null; stay = !here;   // a script that appears later is no scrub
       return;
     }
     const u = m + (c.latencyMs - c.offsetMs) * rate;
@@ -167,7 +172,11 @@ export function createScheduler({ send }) {
       start(now, sc, u, rate, !!(l && script && was?.playing && near(m, l.t0) && near(was.mediaMs, l.t1)));
       return;
     }
-    if (sc !== script) { script = sc; cursor = indexAfter(sc, Math.max(nextAt, u)); }   // an edit: next knot by time
+    if (sc !== script) {
+      // another script (a new track, a version): its line may be a stroke away from where the last command ends
+      if (Math.abs(dev(sc, nextAt) - dev(script, nextAt)) > SWAP_TOL) { start(now, sc, u, rate); return; }
+      script = sc; cursor = indexAfter(sc, Math.max(nextAt, u));   // an edit: next knot by time
+    }
     // knots behind the device are never sent; a knot next to sub-steps is held (sent late) only up to one gate behind: after a
     // stall the device goes to the present, it does not replay the peaks the video has passed
     while (cursor < sc.length && sc[cursor].at <= u && !(fedKnot(sc, cursor) && u - sc[cursor].at <= (c.minIntervalMs + GATE_MARGIN_MS) * rate)) cursor++;
@@ -209,7 +218,8 @@ export function createScheduler({ send }) {
     const [lo, hi] = s.span(now);
     return hi - lo > 0.01 ? null : (lo + hi) / 2;
   };
-  /** Forget the transport (device lost, re-enabled): the next playing tick starts with a transition. */
-  s.reset = (forgetPos = false) => { prev = null; script = null; nextAt = null; scrubAt = null; lastSendAt = -Infinity; stoppedAt = -Infinity; if (forgetPos) s.last = null; };
+  /** Forget the transport (device lost, re-enabled): the next playing tick starts with a transition. Paused, the next tick goes
+   *  to the playhead; still: only once the playhead moves. */
+  s.reset = (forgetPos = false, still = false) => { stay = still; prev = null; script = null; nextAt = null; scrubAt = null; lastSendAt = -Infinity; stoppedAt = -Infinity; if (forgetPos) s.last = null; };
   return s;
 }

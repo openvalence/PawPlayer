@@ -3,7 +3,7 @@
   import { scanShots } from './lib/align.js';
   import { matchBean } from './vendor/paw.js';
   import { videoClock, frameStep } from './lib/clock.js';
-  import { AHEAD, DECK, loadPrefs, savePrefs } from './lib/prefs.js';
+  import { AHEAD, DECK, SPANS, loadPrefs, savePrefs } from './lib/prefs.js';
   import { REPEATS, keyName, keyLabel, keyOf, bound } from './lib/keys.js';
   import { pictureRoom } from './lib/room.js';
   import { quietParts } from './lib/interp.js';
@@ -38,7 +38,7 @@
   import { onMount, onDestroy, tick, untrack } from 'svelte';
   import { fade } from 'svelte/transition';
   import { mediaUrl, freeUrl, release, frameVideo } from './lib/file.js';
-  import { shellFiles, filesAt, setTitle, windowFullscreen, keepOnTop, desktop, android, decoder, codecHint } from './lib/desktop.js';
+  import { shellFiles, filesAt, setTitle, windowFullscreen, phoneFull, keepOnTop, desktop, android, decoder, codecHint } from './lib/desktop.js';
   import { saveState, resumeAt, atEnd, isSeen, cardOf, loadState, scans } from './lib/library.js';
   import { addWatched } from './lib/report.js';
   import { sceneSession } from './lib/stash.js';
@@ -152,6 +152,7 @@
   const coming = $derived(plan && dev.enabled && chan === 'stroke' ? plan : { pts: (dev, D.curve(K, rate)), want: null });
   const own = $derived((dev, D.own()));
   const lane = $derived(prefs.ahead !== 'off' && K.length > 1);
+  const zoomed = $derived(lane && prefs.lens); // the motion is a part of the timeline
   let footH = $state(0), laneH = $state(0), headH = $state(0), stageW = $state(0), stageH = $state(0), ratio = $state(0), full = $state(false);
   // the parts where the script does nothing for 15 s or more: a button skips to 2 s before the next move, or it happens by
   // itself when playback gets there. A seek into one stays in it.
@@ -532,16 +533,21 @@
   const put = (n, c) => { n.replaceChildren(c); };
   // Options closed under the pointer say nothing of it leaving
   $effect(() => { if (!more) tick().then(() => { over = !!screenEl?.querySelector('.head0:hover, .foot:hover, .ahead:hover'); }); });
-  let wasQuiet = false, tapped = { ms: 0, side: 0, idle: false }, hands = null;
-  // a finger's tap shows and hides the controls; two near a side seek that way, and each one after them again
+  let wasQuiet = false, tapped = { ms: -1e4, side: 0 }, hands = null;
+  // A finger's tap shows and hides the controls, once it is clear that no second one follows. Two leave the controls as they are: near a side they
+  // seek that way, and each one after them again; in the middle they play and pause.
+  const TWICE = 280;
   function tap(e) {
     if (hands?.eaten()) return;
     if (more) { more = ''; return; }
     if (e.pointerType !== 'touch') { toggle(); return; }
     const u = (e.clientX - screenEl.getBoundingClientRect().left) / stageW, side = u < 0.35 ? -1 : u > 0.65 ? 1 : 0, ms = performance.now();
-    if (side && side === tapped.side && ms - tapped.ms < 320) { idle = tapped.idle; tapped.ms = ms; act(side < 0 ? 'back' : 'fwd'); return; }
-    tapped = { ms, side, idle: wasQuiet };
-    if (wasQuiet) wake(); else idle = true;
+    clearTimeout(tapped.wait);
+    const twice = side === tapped.side && ms - tapped.ms < TWICE;
+    tapped = { ms, side };
+    if (twice) { if (side) act(side < 0 ? 'back' : 'fwd'); else { toggle(); tapped.ms = 0; } return; }
+    const show = wasQuiet;
+    tapped.wait = setTimeout(() => { if (show) wake(); else idle = true; }, TWICE);
   }
   const dbl = (e) => { if (e.pointerType === 'touch') return; if (pic.zoom > 1) zoomTo(1); else fullscreen(); };
   // drags on the picture (lib/gesture.js): a zoomed one is moved; a finger on the right half is the volume, on the left the speed
@@ -664,7 +670,7 @@
     ahead: playing(() => setPref('ahead', prefs.ahead === 'always' ? 'controls' : 'always')),
     subs: playing(() => setPref('subs', !prefs.subs)),
     full: () => (view === 'player' ? fullscreen() : false),
-    esc: () => (upNext ? (upNext = null, true) : more ? (closeMore(), true) : document.fullscreenElement ? (document.exitFullscreen(), true) : view === 'player' ? (leave(), true) : view === 'edit' ? (editor?.leave(), true) : false),
+    esc: () => (upNext ? (upNext = null, true) : more ? (closeMore(), true) : android && full ? (fullscreen(), true) : document.fullscreenElement ? (document.exitFullscreen(), true) : view === 'player' ? (leave(), true) : view === 'edit' ? (editor?.leave(), true) : false),
     script: () => nextScript(),
     peak: playing(() => nextPeak()),
     skip: playing(() => skipStill()),
@@ -777,7 +783,11 @@
   // F fills the screen with the whole page, so the device panel comes along; the desktop window goes full screen with it,
   // since a WebView only fills its own bounds
   let leaving = false; // out of full screen by a key or a button of ours; the browser takes Esc there for itself, so without it that was Esc
-  const fullscreen = () => (document.fullscreenElement ? (leaving = true, document.exitFullscreen()) : appEl?.requestFullscreen().catch(() => {}));
+  // Android's WebView has no full screen for a page, so there the page takes the whole screen itself. It is a step in the
+  // history, so the phone's Back leaves it
+  const fullscreen = () => (android ? (full ? history.back() : (history.pushState(null, ''), full = true)) : document.fullscreenElement ? (leaving = true, document.exitFullscreen()) : appEl?.requestFullscreen().catch(() => {}));
+  $effect(() => { if (android) phoneFull(full, seenRatio > 1); });
+  $effect(() => { if (android && full && (view !== 'player' || stashOpen)) history.back(); });
   // the sound as it was last set, muted the first time
   const AUDIO = 'pawplayer.audio';
   function sound(v) {
@@ -854,6 +864,7 @@
 <svelte:document onfullscreenchange={() => { full = !!document.fullscreenElement; windowFullscreen(full); if (!full && !leaving) onstop({ key: 'Escape' }); leaving = false; }} />
 <svelte:window
   oncontextmenu={(e) => !e.target.closest?.('input, textarea, [contenteditable]') && e.preventDefault()}
+  onpopstate={() => { if (android) full = false; }}
   onpagehide={() => { keepPos(); D.stopAll(false, ''); }}
   onkeydown={onkey}
   onkeydowncapture={onstop}
@@ -864,7 +875,7 @@
   ondragleave={(e) => { if (!e.relatedTarget) dragging = false; }}
   ondrop={(e) => { e.preventDefault(); dragging = false; if (view !== 'edit' && e.dataTransfer?.files.length) open(e.dataTransfer.files); }} />
 
-<div class="app" class:dragging bind:this={appEl} style:--deck={deckW ? `min(${deckW}px, 60%)` : null}>
+<div class="app" class:dragging class:full bind:this={appEl} style:--deck={deckW ? `min(${deckW}px, 60%)` : null}>
   {#snippet notes()}
     <span class="status" data-testid="status"><span class:unseen={view !== 'edit' && !stashOpen && !busy}>{status}</span> <span class="unseen">{failed}</span> {#if measuring}<span class="note">Measuring the video's shots to find where the bean lands in it…</span>{:else if match && !match.match}<span class="note">The video does not match this bean.</span>{/if}{#each session.notes as n}<span class={view === 'library' ? 'unseen' : 'note'}>{` ${n}`}</span>{/each}</span>
   {/snippet}
@@ -904,7 +915,7 @@
   {#if view === 'edit' && editing}<div class="edit-pane" style:display={stashOpen ? 'none' : null}>{#await import('./Edit.svelte') then { default: Edit }}<Edit bind:this={editor} target={editing} onclose={() => { editing = null; view = 'library'; }} tools={aside} {keymap} />{/await}</div>{/if}
   <main class="screen {small ? prefs.mini.at : ''}" class:mini={small} class:panel={!small && (panel || devOpen)} class:quiet bind:this={screenEl} style:display={small || (view === 'player' && !stashOpen) ? null : 'none'} style:--mini="{prefs.mini.w}px" style:--ratio={seenRatio || 16 / 9}>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <section class="stage" class:slim={stageW <= 43.75 * REM} class:laned={lane} class:footed={footStays} bind:clientWidth={stageW} bind:clientHeight={stageH} style:--foot="{footH}px" style:--tall="{prefs.tall}px" oncontextmenu={(e) => { if (session.video && !e.target.closest('input, .options, .box')) { e.preventDefault(); menuAt = { x: e.clientX, y: e.clientY }; } }} onpointermove={(e) => e.pointerType !== 'touch' && wake()} onpointerdown={() => (wasQuiet = quiet)}>
+    <section class="stage" class:slim={stageW <= 43.75 * REM} class:laned={lane} class:zoomed class:keep={zoomed && prefs.ahead === 'always'} class:footed={footStays} bind:clientWidth={stageW} bind:clientHeight={stageH} style:--foot="{footH}px" style:--tall="{prefs.tall}px" oncontextmenu={(e) => { if (session.video && !e.target.closest('input, .options, .box')) { e.preventDefault(); menuAt = { x: e.clientX, y: e.clientY }; } }} onpointermove={(e) => e.pointerType !== 'touch' && wake()} onpointerdown={() => (wasQuiet = quiet)}>
       {#if prefs.glow && barred && !full && video}<Glow film={video} playing={running} />{/if}
       {#if session.video}
         <!-- svelte-ignore a11y_media_has_caption, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -941,7 +952,7 @@
         </div>
       {/if}
 
-      <div class="over head0" class:clear={headStays} bind:clientHeight={headH} {...hold}>
+      <div class="over head0" class:clear={headStays} bind:offsetHeight={headH} {...hold}>
         <button class="icon" title="Back to the library (Esc)" aria-label="Back to the library" onclick={leave} data-testid="to-library"><Glyph name="back" /></button>
         <div class="title">
           {#if heading}<h1><Title text={heading} sizes={[40, 28, 21]} share={t / dur} speeds={buckets} /></h1>{/if}
@@ -954,7 +965,7 @@
         {#if session.video || sources.length}<button title="Scripts, controls, motion and metadata{hint('details')}" aria-pressed={panel && !devOpen} onclick={details} data-testid="panel">Details</button>{/if}
       </div>
 
-      {#if lane}<div class="ahead" class:stay={prefs.ahead === 'always'} bind:clientHeight={laneH} {...hold}><Ahead pts={coming.pts} want={coming.want} {t} {pos} span={prefs.span} cells={prefs.cells} film={video} hint={hint('ahead')} onscrub={scrub} onspan={(s) => setPref('span', s)} /></div>{/if}
+      {#if lane && !zoomed}<div class="ahead" class:stay={prefs.ahead === 'always'} bind:clientHeight={laneH} {...hold}><Ahead pts={coming.pts} want={coming.want} {t} {pos} span={prefs.span} cells={prefs.cells} film={video} hint={hint('ahead')} onscrub={scrub} onspan={(s) => setPref('span', s)} /></div>{/if}
 
       {#if more === 'motion' && sources.length}
         <div class="over options" role="group" aria-label="Motion" {...hold} data-testid="motion"><Motion {dev} {D} {own} {prefs} set={setPref} {hint} shift={itemKey(session) ? shift : null} onshift={retime} /></div>
@@ -969,9 +980,10 @@
       {#if still && session.video && !more && !upNext && !failed}<button class="skip" title="The script does nothing here. Skip to 2 s before its next move{hint('skip')}" onclick={skipStill} data-testid="skip">Skip to {hms(still.b - 2000)}</button>{/if}
 
       {#if session.video || sources.length}
-        <div class="over foot" class:clear={footStays} bind:clientHeight={footH} {...hold}>
-          <Timeline {K} {marks} {loop} {buckets} {lanes} {t} {dur} film={alt || !duration ? '' : url} onscrub={scrub} ongo={(ms) => { seek(ms); t = ms; }} />
-          <Transport {video} {running} {t} {dur} {rate} {rates} {vol} {muted} {loop} {marks} {sources} {src} {rows} {place} queue={queue.length} first={!beside(-1)} last={!beside(1)} {prefs} set={setPref} {more} onmore={openMore} {hint} {act} subs={!!subs.length} sub={!!sub} again={over0} {sleep} copies={!!vid?.blob} {onTop} onscript={pickSource} />
+        <div class="over foot" class:clear={footStays} bind:offsetHeight={footH} {...hold}>
+          <Timeline {K} {marks} {loop} {buckets} {lanes} {t} {dur} film={alt || !duration ? '' : url} onscrub={scrub} ongo={(ms) => { seek(ms); t = ms; }} zoom={zoomed ? around : null} secs={prefs.span} onspan={(d) => { const s = SPANS[SPANS.indexOf(prefs.span) + d]; if (s) setPref('span', s); }} bind:tall={() => laneH, (h) => { if (zoomed) laneH = h; }} />
+          {#snippet around(now, ms)}<Ahead inset {now} pts={coming.pts} want={coming.want} {t} {pos} span={ms / 1000} cells={prefs.cells} film={video} hint={hint('ahead')} onscrub={scrub} onspan={(s) => setPref('span', s)} />{/snippet}
+          <Transport {video} {running} {t} {dur} {rate} {rates} {vol} {muted} {loop} {marks} {sources} {src} {rows} {place} queue={queue.length} first={!beside(-1)} last={!beside(1)} {prefs} {full} set={setPref} {more} onmore={openMore} {hint} {act} subs={!!subs.length} sub={!!sub} again={over0} {sleep} copies={!!vid?.blob} {onTop} onscript={pickSource} />
         </div>
       {/if}
       {#if small}<Mini box={screenEl} title={heading} {running} share={t / dur} at={prefs.mini} {hint} onplace={(at, was = screenEl.getBoundingClientRect()) => { setPref('mini', at); glide(was); }} onplay={toggle} onfull={toFull} onclose={toLibrary} />{/if}

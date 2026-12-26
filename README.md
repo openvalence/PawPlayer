@@ -208,14 +208,16 @@ Hide controls after in Settings makes that 1, 5 or 10 s, or never.
 In a window taller than the picture, the picture moves up so the motion ahead and the controls get the black under it. Controls
 or a title that cover none of the picture stay on screen. Full screen hides them too.
 
-- **The motion ahead** is a lane over the timeline, 8 seconds wide. The dot near its left edge is the script's position now, from the
-  deepest at the bottom to the most out at the top, and the strokes to come slide toward it. The line's color is the speed and
-  each turn is a white block. While a device plays the script, the lane shows the motion the device is sent, and a dashed line
+- **The motion ahead** is half of the timeline's width, 8 seconds of strokes around the playhead. The dot is the script's position now,
+  from the deepest at the bottom to the most out at the top, and the strokes to come slide toward it. The line's color is the speed and
+  each turn is a white block. While a device plays the script, it shows the motion the device is sent, and a dashed line
   shows the script where the speed limit shortens it. A drag moves through the video, a click goes to that moment, and the
   wheel shows 3 to 30 seconds. It stays when the controls hide; G, or Motion ahead under Motion, hides it with them.
-- **The timeline** is the whole file. Its height and its color are the script's speed. What is still to come is bright and what has
-  played is dim. Hovering it shows the frame there, a press seeks and a drag keeps seeking. The wheel zooms it around the pointer,
-  down to 10 seconds. That part moves on with the playhead, and a click on the thin line under it shows the whole film again.
+  Motion in the timeline, under Motion, turned off gives it a lane of its own over the timeline.
+- **The timeline** is the whole file. What comes before and after those 8 seconds has the other half of the width, at one scale, so the
+  strokes go from its left end to its right one as the video plays. A video of 16 seconds or less is all strokes. Its height and its color are the script's speed. What is still to come is bright and what has
+  played is dim. Hovering it shows the frame there, a press seeks and a drag keeps seeking. With the motion in its own lane the wheel zooms the
+  timeline around the pointer, down to 10 seconds. That part moves on with the playhead, and a click on the thin line under it shows the whole film again.
 - **Chapters** are the bean's sections, named under the timeline and listed in Details. A click on one seeks to its start. Page Down goes
   to the next. Page Up goes to the start of this one, or to the one before within 1.5 s of the start.
 - **The title** fills with the same speed colors as far as the video has played.
@@ -236,7 +238,8 @@ or a title that cover none of the picture stay on screen. Full screen hides them
 A card's picture grows into the player and stays until the video shows its first frame. On the way back the last frame shrinks into
 the card.
 
-With a finger, a tap shows and hides the controls. Two taps near a side seek, and each tap after them seeks again. A drag up or down
+With a finger, a tap shows and hides the controls. Two taps leave them as they are: near a side they seek, and each tap after them seeks
+again, and in the middle they play and pause. A drag up or down
 sets the volume on the right half and the speed on the left. Two fingers zoom the picture. A finger that drags the timeline and moves
 more than 80 px above it seeks at a quarter of the speed, and above 200 px at a twentieth.
 
@@ -253,12 +256,12 @@ The Motion button beside Options has how the script moves. It needs no device.
   stroke and never passes a point. Makima is rounder and can pass one a little. Linear moves at a constant speed. Step waits at
   each point, then moves to the next as fast as the speed limit lets it and arrives on time. Each choice is drawn on its button, and the motion ahead is drawn along it.
   A Capstan or a Valence hub plans its own motion and gets the points alone, so the choice is off while one is picked.
-- **Motion ahead**: always, with the controls, or off. Its length, its height, and the cells under the line can be changed.
+- **Motion ahead**: always, with the controls, or off. Motion in the timeline puts it there or in a lane of its own. Its length, its height, and the cells under the line can be changed.
 - **Position tube**: the stroke as a tube over the picture, filled as far as the device is, or the script with none. A drag moves
   it and the wheel resizes it.
 - **Script timing** moves the script in this video by 10 ms steps, up to 2 s either way, and is kept with the item. The device's own
   offset is separate and adds to it.
-- **Lane length**: 3 to 30 seconds.
+- **Motion length**: 3 to 30 seconds.
 
 ### Options
 
@@ -1112,12 +1115,19 @@ On a phone the page stacks: the video, the motion, the strip, then the script's 
 screen every button, list and slider is at least 44 px tall. A sideways drag on the strip seeks, and an up or down drag
 scrolls the page.
 
+Full screen hides the status and navigation bars, and a wide video turns the phone sideways. A swipe from the edge shows the
+bars for a moment. The button again or the phone's Back leaves it, and neither stops a device.
+
 Open from Stash works as in the desktop app, and the URL and API key stay in the app's storage on the phone. Android
 blocks plain HTTP in an app unless its manifest allows it, and a Stash on a LAN is plain HTTP. Android reads the
 manifest at install, so it cannot name an address typed into the app later, and the app allows plain HTTP to any
 address (`usesCleartextTraffic` in `gen/android/app/build.gradle.kts`). Stash's API requests go through Rust, which
 Android does not check; the setting is for the video, which the WebView streams itself. The page only loads its own
 files and the Stash address that was typed in.
+
+From Android 17 an app also needs the Nearby devices permission for any address on the LAN (`ACCESS_LOCAL_NETWORK`), so
+PawPlayer asks for it when it starts. Without it Stash, Intiface Central on a PC and a Wi-Fi OSR2 or SR6 do not answer. It can
+be given later in Android Settings > Apps > PawPlayer > Permissions.
 
 ## How it is built
 

@@ -32,6 +32,7 @@ export const DEFAULTS = {
   details: false,       // Details is open when the player opens
   skip: false,          // parts of 15 s or more with no motion are skipped by themselves
   ahead: 'always',      // when the strokes ahead show: a key of AHEAD
+  lens: true,           // they are a part of the timeline, which zooms in around the playhead; false: a lane over it
   span: 8,              // s of motion they show
   tall: 88,             // how high the lane is: a key of TALL
   cells: true,          // cells under its line
@@ -65,7 +66,7 @@ export function cleanPrefs(p) {
   const one = (k, of) => (of.includes(p[k]) ? p[k] : DEFAULTS[k]);
   return {
     count: one('count', [true, false]), openFirst: one('openFirst', ['library', 'last']), end: one('end', Object.keys(ENDS)), step: one('step', STEPS), hide: one('hide', HIDES),
-    details: one('details', [true, false]), skip: one('skip', [true, false]), ahead: one('ahead', Object.keys(AHEAD)), span: one('span', SPANS), subs: one('subs', [true, false]), tall: one('tall', Object.keys(TALL).map(Number)), cells: one('cells', [true, false]),
+    details: one('details', [true, false]), skip: one('skip', [true, false]), ahead: one('ahead', Object.keys(AHEAD)), lens: one('lens', [true, false]), span: one('span', SPANS), subs: one('subs', [true, false]), tall: one('tall', Object.keys(TALL).map(Number)), cells: one('cells', [true, false]),
     bar: Array.isArray(p.bar) ? Object.keys(BAR).filter((k) => p.bar.includes(k)) : DEFAULTS.bar, wheel: one('wheel', Object.keys(WHEEL)), left: one('left', [true, false]), glow: one('glow', [true, false]), sim: one('sim', [true, false]),
     simAt: ['x', 'y', 'h'].every((k) => Number.isFinite(p.simAt?.[k])) ? { x: Math.min(1, Math.max(0, p.simAt.x)), y: Math.min(1, Math.max(0, p.simAt.y)), h: Math.min(420, Math.max(100, p.simAt.h)) } : DEFAULTS.simAt, fit: one('fit', Object.keys(FITS)), look: cleanLook({ dither: p.dither, ...p.look }), // dither was a choice of its own before 0.3
    

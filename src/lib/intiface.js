@@ -16,6 +16,8 @@
 // Every message of a stop all is sent in one synchronous burst (the holds, then StopAllDevices), so a page that is closing
 // has queued all of them on the socket before it goes.
 
+import { lanHint } from './desktop.js';
+
 export const INTIFACE_URL = 'ws://127.0.0.1:12345';
 const BUZZ = 'vibrate', HOLD_MS = 100, OPEN_MS = 5000, REPLY_MS = 5000;
 
@@ -98,9 +100,9 @@ export function intifaceBridge({ url = INTIFACE_URL, WebSocketImpl = globalThis.
       try { s = new WebSocketImpl(url); } catch (e) { throw e?.name === 'SyntaxError' ? new Error(`${url} is not an address. It is ws://host:port.`) : e; }
       greeted = false;
       await new Promise((ok, no) => {
-        const t = setTimeout(() => { s.close(); no(new Error(`Intiface Central did not answer at ${url} within ${OPEN_MS / 1000} s.`)); }, OPEN_MS);
+        const t = setTimeout(() => { s.close(); no(new Error(`Intiface Central did not answer at ${url} within ${OPEN_MS / 1000} s.${lanHint}`)); }, OPEN_MS);
         s.onopen = () => { clearTimeout(t); ok(); };
-        s.onerror = () => { clearTimeout(t); no(new Error(`Nothing answered at ${url}. Start the server in Intiface Central, and check the address and port.`)); };
+        s.onerror = () => { clearTimeout(t); no(new Error(`Nothing answered at ${url}. Start the server in Intiface Central, and check the address and port.${lanHint}`)); };
       });
       ws = s;
       s.onmessage = message;

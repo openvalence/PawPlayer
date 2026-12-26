@@ -81,6 +81,12 @@
 - **Header.** The title fills with the script's speed colors as the video plays. While a device plays, the Device button is
   filled as far as the position sent.
 - **Buttons, switches and lists** are redrawn across the app.
+- **Android 17.** The app asks for the Nearby devices permission, which it needs to reach Stash and devices on the LAN.
+- **One timeline.** Half of it is the strokes around the playhead, the rest is the film before and after them. Motion, Motion in the timeline
+  turns it off, and the strokes have their own lane again.
+- **Two taps** no longer bring up the controls. In the middle of the picture they play and pause.
+- **The motion ahead on a phone** is there on its side too, and a navigation bar no longer pushes it onto the timeline.
+- **Full screen on Android** hides the system's bars and turns a wide video sideways. Before, it did nothing and stopped the device.
 
 ## 0.2.0
 

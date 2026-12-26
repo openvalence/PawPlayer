@@ -8,7 +8,7 @@
   import { desktop, android } from './lib/desktop.js';
   /** place: the item's place in the library's list, -1 for none, of queue; first, last: there is nothing before or after it. subs: there are
    *  subtitles, sub: they show; copies: a frame can be copied; again: it stands at its end; sleep: Options' timer; more: what is open, onmore(it) opens or closes it. */
-  let { video, running, t, dur, rate, rates, vol, muted, loop, marks, sources, src, rows, place, queue, first, last, prefs, set, more, onmore, hint, act, subs, sub, copies, again, sleep, onTop, onscript } = $props();
+  let { video, running, t, dur, rate, rates, vol, muted, loop, marks, sources, src, rows, place, queue, first, last, prefs, full, set, more, onmore, hint, act, subs, sub, copies, again, sleep, onTop, onscript } = $props();
   // a command as a button: its key in prefs.bar and its glyph, the command, whether it can be used here, whether it is on
   const QUICK = $derived([['loop', 'loop', true, !!loop], ['mark', 'mark', true, marks.some((m) => Math.abs(m - t) < 1000)], ['subs', 'subs', subs, sub], ['shot', 'shot', copies, undefined], ['top', 'top', desktop && !android, onTop]]);
   const word = $derived(running ? 'Pause' : again ? 'Play again' : 'Play');
@@ -36,7 +36,7 @@
   <span class="ends">
     {#if sources.length && (prefs.bar.includes('motion') || more === 'motion')}<button aria-expanded={more === 'motion'} title="The curve between points, and the strokes ahead" onclick={(e) => onmore('motion', e)} data-testid="motion-open">Motion</button>{/if}
     {#if video}<button aria-expanded={more === 'options'} title="Speed, loop, tracks and picture" onclick={(e) => onmore('options', e)} data-testid="more">Options{rate === 1 ? '' : ` ${rate}x`}</button>{/if}
-    <button class="icon" title="Full screen{hint('full')}" aria-label="Full screen" onclick={() => act('full')} data-testid="full"><Glyph name="full" /></button>
+    <button class="icon" title="{full ? 'Leave full screen' : 'Full screen'}{hint('full')}" aria-label={full ? 'Leave full screen' : 'Full screen'} onclick={() => act('full')} data-testid="full"><Glyph name={full ? 'unfull' : 'full'} /></button>
   </span>
 </div>
 

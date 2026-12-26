@@ -5,6 +5,7 @@
 // beat() tells tcode.rs that the page is alive: it stops a device whose page has been silent for 1.2 s. Over a WebSocket there
 // is no such watch, and the firmware has none: a stroke ends by itself, a vibration goes on (unwatched).
 import { posOf } from './intiface.js';
+import { lanHint } from './desktop.js';
 
 /** TCode axis, the channel it plays, its name on screen. */
 export const AXES = [['L0', 'stroke', 'Stroke'], ['L1', 'surge', 'Surge'], ['L2', 'sway', 'Sway'], ['R0', 'twist', 'Twist'], ['R1', 'roll', 'Roll'], ['R2', 'pitch', 'Pitch'], ['V0', 'vibrate', 'Vibration']];
@@ -29,7 +30,7 @@ export function tcodeBridge({ via, host, invoke, WebSocketImpl = globalThis.WebS
     await new Promise((ok, no) => {
       const t = setTimeout(() => { s.close(); no(new Error(`Nothing answered at ${url} within ${OPEN_MS / 1000} s.`)); }, OPEN_MS);
       s.onopen = () => { clearTimeout(t); ok(); };
-      s.onerror = () => { clearTimeout(t); no(new Error(`Nothing answered at ${url}. Check the device is on, and its address and port.`)); };
+      s.onerror = () => { clearTimeout(t); no(new Error(`Nothing answered at ${url}. Check the device is on, and its address and port.${lanHint}`)); };
     });
     s.onmessage = (e) => { if (typeof e.data === 'string') text += `${e.data}\n`; };
     s.onclose = () => lost('The TCode device closed the connection.');

@@ -27,8 +27,9 @@ writeFileSync(files[1], bean('Slow start', 'Ember Lane', 1.3, 20000));
 const server = await preview({ preview: { port: 0, host: '127.0.0.1' } });
 const browser = await launch({ args: ['--disable-gpu', '--autoplay-policy=no-user-gesture-required'] });
 try {
-  const open = async (o = {}) => {
+  const open = async ({ prefs, ...o } = {}) => {
     const p = await browser.newPage({ viewport: { width: 1600, height: 900 }, ...o });
+    if (prefs) await p.addInitScript((j) => { if (!localStorage.getItem('pawplayer.prefs')) localStorage.setItem('pawplayer.prefs', j); }, JSON.stringify(prefs));
     p.errors = [];
     p.on('pageerror', (e) => p.errors.push(e.message));
     p.on('console', (m) => m.type() === 'error' && p.errors.push(m.text()));
@@ -43,7 +44,7 @@ try {
   const still = (p, s) => p.evaluate((x) => new Promise((ok) => { const v = document.querySelector('video.film'); v.pause(); v.onseeked = () => requestAnimationFrame(() => requestAnimationFrame(ok)); v.currentTime = x; }), s);
   const quiet = (p) => p.evaluate(() => document.querySelector('main.screen').classList.contains('quiet'));
 
-  const p = await open();
+  const p = await open({ prefs: { lens: false } }); // the motion in a lane of its own; in the timeline it is below
   const box = await p.locator('video.film').boundingBox();
   assert.deepEqual([box.x, box.y, box.width, box.height], [0, 0, 1600, 900], 'the video has the whole window');
   assert.equal(await p.textContent('.head0 h1'), 'Glasshouse, Night Shift');
@@ -330,13 +331,26 @@ try {
     await shot(q, n);
     assert.ok(await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight), `${n}: nothing runs off the window`);
     if (n === 'phone') { // a tap hides the controls, another shows them; it never pauses
+      const hidden = (on) => q.waitForFunction((x) => document.querySelector('main.screen').classList.contains('quiet') === x, on, { timeout: 2000 });
       await q.evaluate(() => document.querySelector('video.film').play());
       await q.touchscreen.tap(190, 300);
-      assert.equal(await quiet(q), true);
+      await hidden(true);
       await q.touchscreen.tap(190, 300);
-      assert.equal(await quiet(q), false);
+      await hidden(false);
       assert.equal(await q.evaluate(() => document.querySelector('video.film').paused), false);
-      // two taps near a side seek and leave the controls as they were; a finger up the right half is the volume
+      // hidden, two near a side seek and the controls never show; two in the middle pause, and paused they show
+      await q.touchscreen.tap(190, 300);
+      await hidden(true);
+      await q.evaluate(() => { window.showed = 0; new MutationObserver(() => { if (!document.querySelector('main.screen').classList.contains('quiet')) window.showed++; }).observe(document.querySelector('main.screen'), { attributeFilter: ['class'] }); });
+      const was = await q.evaluate(() => document.querySelector('video.film').currentTime);
+      await q.touchscreen.tap(350, 300); await q.touchscreen.tap(350, 300);
+      await q.waitForFunction((x) => document.querySelector('video.film').currentTime > x + 4.5, was);
+      await q.waitForTimeout(400);
+      assert.equal(await q.evaluate(() => window.showed), 0, 'two taps leave the controls hidden');
+      await q.touchscreen.tap(190, 300); await q.touchscreen.tap(190, 300);
+      await q.waitForFunction(() => document.querySelector('video.film').paused);
+      // two taps near a side seek and say so; a finger up the right half is the volume
+      await q.waitForSelector('[data-testid=said]', { state: 'detached' }); // the next seek counts from 0
       await still(q, 30);
       await q.touchscreen.tap(350, 300); await q.touchscreen.tap(350, 300);
       await q.waitForFunction(() => Math.abs(document.querySelector('video.film').currentTime - 35) < 0.1);
@@ -355,6 +369,79 @@ try {
     assert.deepEqual(q.errors, []);
     await q.context().close();
   }));
+  // the motion in the timeline: half of the width is the 8 s around the playhead, what comes before and after has the other half
+  const z = await open(), f = await z.locator('[data-testid=strip]').boundingBox(), y = f.y + 40, when = (s, near = 0.15) => z.waitForFunction(([x, n]) => [document.querySelector('video.film').currentTime, document.querySelector('[data-testid=head]').dataset.t / 1000].every((v) => Math.abs(v - x) < n), [s, near]); // the video is there and the line shows it, so the next press lands where X says
+  const X = (s, t) => { const a = Math.min(82, Math.max(0, t - 2)); return f.x + f.width * (s < a ? s / 164 : s > a + 8 ? 0.5 + (s - 8) / 164 : a / 164 + (s - a) / 16); };
+  const head = () => z.locator('[data-testid=head]').boundingBox();
+  assert.equal(await z.locator('.ahead').count(), 0);
+  for (const t of [0, 1, 30, 75, 88, 90]) { await still(z, t); assert.ok(Math.abs((await head()).x + 1 - X(t, t)) < 2, `the playhead at ${t} s`); }
+  await still(z, 30);
+  await z.mouse.click(X(75, 30), y); await when(75);
+  await z.mouse.click(X(12, 75), y); await when(12);
+  await z.mouse.click(X(15, 12), y); await when(15, 0.06); // among the strokes
+  await z.mouse.move(X(60, 15), y); await z.mouse.down(); await z.mouse.move(X(60, 15) - (f.width * 20) / 164, y, { steps: 5 }); await when(40); await z.mouse.up(); // outside them a drag goes at the film's scale
+  await z.mouse.move(X(43, 40), y); await z.mouse.down(); await z.mouse.move(X(43, 40) - f.width / 8, y, { steps: 5 }); await z.mouse.up(); await when(42, 0.06); // on them it pulls the film
+  await z.mouse.wheel(0, 100); await z.waitForSelector('[data-testid=ahead][data-span="12"]');
+  await z.mouse.move(f.x + 4, y); await z.mouse.wheel(0, -100); await z.waitForSelector('[data-testid=ahead][data-span="8"]');
+  await still(z, 30); await shot(z, 'lens');
+  await z.evaluate(() => document.querySelector('video.film').play());
+  await z.mouse.move(800, 300);
+  await z.waitForFunction(() => document.querySelector('main.screen').classList.contains('quiet'), null, { timeout: 5000 });
+  await z.waitForTimeout(400);
+  await z.evaluate(() => { window.draws = window.films = 0; });
+  await z.waitForTimeout(1000);
+  assert.deepEqual(await z.evaluate(() => [window.draws, window.films <= 1]), [0, true], 'nothing is drawn for each frame');
+  const alone = await z.evaluate(() => { const o = (q) => Number(getComputedStyle(document.querySelector(q)).opacity), b = document.querySelector('.tl').getBoundingClientRect(); return [o('.foot'), o('.foot > .tl'), o('.foot .row'), o('.secs'), b.bottom <= innerHeight && b.bottom > innerHeight - 30]; });
+  assert.deepEqual(alone, [1, 1, 0, 0, true], 'the line stays alone at the bottom edge');
+  await shot(z, 'lens-quiet');
+  await z.keyboard.press('g');
+  await z.waitForFunction(() => document.querySelector('main.screen').classList.contains('quiet'), null, { timeout: 5000 });
+  await z.waitForFunction(() => getComputedStyle(document.querySelector('.foot')).opacity === '0');
+  await z.keyboard.press('g');
+  await z.click('[data-testid=motion-open]'); await z.uncheck('[data-testid=lens]');
+  await z.waitForSelector('.ahead');
+  assert.deepEqual(z.errors, []);
+  await z.close();
+
+  // the lane on a phone on its side: too low for it between the controls, it shows once they are hidden; and a navigation bar never pushes it onto the timeline
+  const s = await open({ prefs: { lens: false }, viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  await s.touchscreen.tap(420, 100);
+  await s.waitForFunction(() => document.querySelector('main.screen.quiet') && document.querySelector('.ahead').getBoundingClientRect().height > 40);
+  await s.context().close();
+
+  // the Android app: its WebView has no full screen for a page, so MainActivity is told, and the phone's Back leaves it. Leaving never stops a device
+  const a = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 17) Chrome/159.0 Mobile Safari/537.36' });
+  await a.addInitScript(() => {
+    window.told = [];
+    window.PawPhone = { full: (on, wide) => window.told.push([on, wide]) };
+    window.__TAURI_INTERNALS__ = { metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } }, transformCallback: () => 0, invoke: async () => null };
+    Element.prototype.requestFullscreen = () => { throw new Error('the page cannot'); };
+  });
+  await a.goto(server.resolvedUrls.local[0]);
+  await a.setInputFiles('[data-testid=file-input]', files);
+  await a.waitForFunction(() => document.querySelector('video.film')?.currentTime > 0.2, null, { timeout: 20000 });
+  const fullNow = (on) => a.waitForFunction((x) => document.querySelector('.app').classList.contains('full') === x && window.told.at(-1)[0] === x, on, { timeout: 3000 });
+  await a.click('[data-testid=full]');
+  await fullNow(true);
+  assert.deepEqual(await a.evaluate(() => window.told.at(-1)), [true, true], 'a wide video turns the phone');
+  assert.equal(await a.getAttribute('[data-testid=full]', 'aria-label'), 'Leave full screen');
+  await a.screenshot({ path: out('player-phone-full.png') });
+  await a.click('[data-testid=motion-open]'); await a.uncheck('[data-testid=lens]'); await a.click('[data-testid=motion-open]');
+  await (await a.context().newCDPSession(a)).send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, bottom: 24 } });
+  await a.waitForTimeout(150);
+  assert.ok(await a.evaluate(() => document.querySelector('.ahead').getBoundingClientRect().bottom <= document.querySelector('.tl').getBoundingClientRect().top), 'the lane is over the timeline');
+  await a.click('[data-testid=full]');
+  await fullNow(false);
+  await a.click('[data-testid=full]');
+  await fullNow(true);
+  await a.goBack();
+  await fullNow(false);
+  assert.equal(await a.isVisible('main.screen'), true, 'Back left full screen alone');
+  await a.click('[data-testid=full]');
+  await fullNow(true);
+  await a.click('[data-testid=to-library]');
+  await fullNow(false);
+  await a.context().close();
   console.log('player e2e ok');
 } finally {
   await browser.close();
