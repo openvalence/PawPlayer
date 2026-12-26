@@ -316,7 +316,7 @@ try {
   await a.page.keyboard.press('Escape');
   await a.page.waitForTimeout(1500);
   assert.equal(await a.page.isVisible('[data-testid=library]'), true);
-  assert.equal(await a.page.evaluate(() => document.querySelector('video')?.src ?? ''), '', 'nothing loads behind the library');
+  assert.equal(await a.page.evaluate(() => document.querySelector('video.film')?.src ?? ''), '', 'nothing loads behind the library');
   assert.ok(!JSON.parse(readFileSync(join(data, 'index.json'), 'utf8')).state[`video:scene.mp4:${fx.video.length}`]?.played, 'and it is not marked played');
   assert.deepEqual(a.errors, []);
   await a.stop();

@@ -1,6 +1,7 @@
 # PawPlayer
 
-> PawPlayer is still being built. There is no release yet, and device playback has only been tested with simulated devices.
+> PawPlayer is an early version. **[Download it for Windows 10 and 11](https://github.com/openvalence/PawPlayer/releases/latest)**. There is no
+> download for Android yet. Device playback has only been tested with simulated devices, so keep a hand on Shift+Esc, which stops it.
 > For help, ideas and bugs, come to the [Discord](https://discord.gg/ETq8u4Wm5k) or open an issue. For adults only (18+).
 
 PawPlayer plays a .paw pack, a .bean or a plain .funscript next to its video and previews the motion. It reads the
@@ -916,7 +917,8 @@ The build leaves two files:
   registers nothing.
 
 Both need the WebView2 runtime, which Windows 11 ships with. `src-tauri/msix/pack.mjs` packs the MSIX from the exe and
-`src-tauri/msix/AppxManifest.xml`, taken from Phosphor's `tools/msix/`. The package version is MAJOR.MINOR from
+`src-tauri/msix/AppxManifest.xml`, taken from Phosphor's `tools/msix/`. It adds `LICENSE` and `src-tauri/msix/THIRD-PARTY.txt`, the notices of
+everything compiled into the exe, which `node dev/make-notices.mjs` writes. Run it after a dependency changed. The package version is MAJOR.MINOR from
 `package.json`, then the commit count, then 0, so each commit installs over the last one. A rebuild with no new commit has
 the same version, and Windows refuses it until the installed one is removed.
 

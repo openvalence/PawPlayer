@@ -13,10 +13,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { lockStamp } from '../../dev/make-notices.mjs';
 
 const tauri = fileURLToPath(new URL('..', import.meta.url));
 const [major, minor] = JSON.parse(readFileSync(tauri + '../package.json', 'utf8')).version.split('.');
-const commits = execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: tauri, encoding: 'utf8' }).trim();
+const commits = process.env.PAW_BUILD || execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: tauri, encoding: 'utf8' }).trim();   // PAW_BUILD: the public copy has a history of its own
 const version = `${major}.${minor}.${commits}.0`;
 if (process.argv.includes('--apk')) { // Gradle's name says nothing: a copy with the version in it
   const apk = `${tauri}target/apk/PawPlayer_${version}_arm64.apk`;
@@ -63,6 +64,8 @@ const kits = 'C:/Program Files (x86)/Windows Kits/10/bin/';
 const sdk = existsSync(kits) && readdirSync(kits).filter((v) => existsSync(kits + v + '/x64/makeappx.exe'))
   .sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop();
 if (!sdk) fail(`there is no makeappx.exe under ${kits}; install the Windows SDK`);
+const notices = tauri + 'msix/THIRD-PARTY.txt';
+if (!readFileSync(notices, 'utf8').includes(`Lock files: ${lockStamp()}`)) fail('msix/THIRD-PARTY.txt is of other lock files than these: run node dev/make-notices.mjs');
 const run = (tool, args) => {
   try { execFileSync(kits + sdk + '/x64/' + tool, args, { encoding: 'utf8', windowsHide: true }); return true; }
   catch (e) { if (!publisher) console.error(`${e.stdout ?? ''}${e.stderr ?? ''}`.trim()); return false; }
@@ -71,6 +74,8 @@ const run = (tool, args) => {
 rmSync(layout, { recursive: true, force: true });
 mkdirSync(layout + 'Assets', { recursive: true });
 copyFileSync(exe, layout + 'pawplayer.exe');
+copyFileSync(tauri + '../LICENSE', layout + 'LICENSE.txt');
+copyFileSync(notices, layout + 'THIRD-PARTY.txt');
 for (const a of ['StoreLogo', 'Square44x44Logo', 'Square71x71Logo', 'Square150x150Logo']) {
   copyFileSync(`${tauri}icons/${a}.png`, `${layout}Assets/${a}.png`);
 }

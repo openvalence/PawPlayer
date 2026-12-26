@@ -22,7 +22,7 @@ test('the code has one way to a device server and none to the browser\'s device 
 });
 test('tests get a browser and the app only through the guard', () => {
   assert.deepEqual(having(/\bchromium\b|from 'playwright/, ['e2e', 'dev', 'test'], ['guard.mjs', 'shell.mjs', me]), []);
-  assert.deepEqual(having(/pawplayer(\.exe)?['"`]/, ['e2e', 'dev', 'test'], ['shell.mjs', me]).filter((f) => !['rig.mjs', 'rig.test.mjs'].includes(f)), [], 'the exe is started by shell.mjs alone');
+  assert.deepEqual(having(/pawplayer(\.exe)?['"`]/, ['e2e', 'dev', 'test'], ['shell.mjs', me]).filter((f) => !['rig.mjs', 'rig.test.mjs', 'make-notices.mjs'].includes(f)), [], 'the exe is started by shell.mjs alone');
   const s = readFileSync(join(root, 'e2e/shell.mjs'), 'utf8');
   assert.equal(s.match(/PAWTEST_CMD:/g).length, s.match(/\.\.\.sealed\(/g).length, 'each start of the exe carries the switch');
 });

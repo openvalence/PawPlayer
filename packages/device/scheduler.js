@@ -24,7 +24,7 @@
 //   every scrubMs, at a limited speed: EASE_SPEED for the first one, a jump or another script, until that move has run to
 //   its end; for SETTLE_MS after the stop the clock snapping back to the frame on screen is not a seek.
 // - Edits: the script is read every tick; a new script re-finds the next knot by time, so the next command is
-//   the edited one; a line more than SWAP_TOL away where the device is going is met as after a seek. Rate changes need nothing: every duration is computed at the rate in force.
+//   the edited one; a line more than SWAP_TOL away where the device is going (also by a change of Range or Invert) is met as after a seek. Rate changes need nothing: every duration is computed at the rate in force.
 // - Mapping (Phosphor's applyT): device = lo + (invert ? 1 - n : n) * (hi - lo), n = pos / 100. pos 0 = deepest
 //   = device 0, as Phosphor and buttplug strokers. Everything leaves through out(): clamped to [0, 1], never NaN.
 // - Limits: each command's travel is clamped to maxSpeed (units/s = % of the device's stroke per s; the target is
@@ -91,6 +91,7 @@ export function createScheduler({ send }) {
   let cursor = 0;           // next knot to command
   let nextAt = null;        // media ms where the next command starts (a transition's end, else the last knot)
   let lastSendAt = -Infinity, scrubAt = null, scrubOf = null, gentle = true, stoppedAt = -Infinity;
+  let mapped = null;        // the config of the last command, once Range or Invert has changed after it
   let stay = false;         // paused: the playhead's next place is where it is already, not a scrub
   const s = { last: null, count: 0 };   // last: {pos, durMs, why, at (now)}
 
@@ -109,6 +110,7 @@ export function createScheduler({ send }) {
     if (p !== clamp01(pos)) endVel = 0;
     s.last = { pos: p, durMs: d, why, at: now, lo, hi };
     s.count++;
+    mapped = null;
     lastSendAt = now;
     send({ pos: p, durMs: d, why, endVel });
   }
@@ -141,7 +143,11 @@ export function createScheduler({ send }) {
     script = sc; cursor = indexAfter(sc, end); nextAt = end;
   }
 
-  s.configure = (cfg) => { c = { ...c, ...cfg }; };
+  s.configure = (cfg) => {
+    const old = c;
+    c = { ...c, ...cfg };
+    if (c.lo !== old.lo || c.hi !== old.hi || c.invert !== old.invert) mapped ??= old;
+  };
   s.tick = (now, st) => {
     const sc = st.script, rate = st.rate > 0 ? st.rate : 1, m = st.mediaMs, here = sc?.length > 0 && Number.isFinite(m);
     const was = prev;
@@ -156,7 +162,7 @@ export function createScheduler({ send }) {
       else if (!here) { /* nothing to follow */ }
       else if (c.scrub && m !== scrubAt && now - lastSendAt >= SCRUB_MS) {
         const target = dev(sc, m), [lo, hi] = s.span(now);
-        if (scrubAt == null || sc !== scrubOf || Math.abs(m - scrubAt) > SEEK_TOL_MS) gentle = true;
+        if (scrubAt == null || sc !== scrubOf || mapped || Math.abs(m - scrubAt) > SEEK_TOL_MS) gentle = true;
         else if (L && now >= L.at + L.durMs) gentle = false;
         const speed = gentle ? easeSpeed() : c.maxSpeed > 0 ? Math.min(SCRUB_SPEED, c.maxSpeed) : SCRUB_SPEED;
         emit(now, target, Math.max(SCRUB_MS, msFor(target, lo, hi, speed)), 'scrub');
@@ -172,6 +178,8 @@ export function createScheduler({ send }) {
       start(now, sc, u, rate, !!(l && script && was?.playing && near(m, l.t0) && near(was.mediaMs, l.t1)));
       return;
     }
+    // Range or Invert changed under it: the same line may lie a stroke away now
+    if (mapped && Math.abs(dev(script, nextAt) - toDevice(posAt(script, nextAt), mapped)) > SWAP_TOL) { start(now, sc, u, rate); return; }
     if (sc !== script) {
       // another script (a new track, a version): its line may be a stroke away from where the last command ends
       if (Math.abs(dev(sc, nextAt) - dev(script, nextAt)) > SWAP_TOL) { start(now, sc, u, rate); return; }
