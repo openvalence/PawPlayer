@@ -82,7 +82,8 @@
   filled as far as the position sent.
 - **Buttons, switches and lists** are redrawn across the app.
 - **Range and Invert** changed while a device plays no longer send it to the new place at the top speed you allow. It eases over, as after a seek.
-- **Licenses.** The Windows package holds the license of PawPlayer and of everything compiled into it.
+- **Licenses.** The Windows package and the APK hold the license of PawPlayer and of everything compiled into them.
+- **Android.** Each release has a higher version number, so it installs over the last one.
 - **Android 17.** The app asks for the Nearby devices permission, which it needs to reach Stash and devices on the LAN.
 - **One timeline.** Half of it is the strokes around the playhead, the rest is the film before and after them. Motion, Motion in the timeline
   turns it off, and the strokes have their own lane again.

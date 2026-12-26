@@ -20,6 +20,7 @@ const [major, minor] = JSON.parse(readFileSync(tauri + '../package.json', 'utf8'
 const commits = process.env.PAW_BUILD || execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: tauri, encoding: 'utf8' }).trim();   // PAW_BUILD: the public copy has a history of its own
 const version = `${major}.${minor}.${commits}.0`;
 if (process.argv.includes('--apk')) { // Gradle's name says nothing: a copy with the version in it
+  if (!readFileSync(tauri + 'gen/android/app/src/main/assets/THIRD-PARTY.txt', 'utf8').includes(`Lock files: ${lockStamp()}`)) { console.error('apk: assets/THIRD-PARTY.txt is of other lock files than these: run node dev/make-notices.mjs'); process.exit(1); }
   const apk = `${tauri}target/apk/PawPlayer_${version}_arm64.apk`;
   mkdirSync(tauri + 'target/apk', { recursive: true });
   copyFileSync(tauri + 'gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk', apk);

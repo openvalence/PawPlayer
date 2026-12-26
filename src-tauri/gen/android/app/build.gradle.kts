@@ -29,8 +29,11 @@ android {
         applicationId = "org.openvalence.pawplayer"
         minSdk = 24
         targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        // PAW_BUILD, the commit count (src-tauri/msix/pack.mjs): 0.2.214 is 2214, so Android sees each release as newer than the last
+        val build = System.getenv("PAW_BUILD")?.toIntOrNull()
+        val base = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = if (build != null) 2000 + build else tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
+        versionName = if (build != null) base.substringBeforeLast('.') + "." + build else base
     }
     signingConfigs {
         if (releaseKey != null) create("release") {

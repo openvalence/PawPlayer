@@ -1,7 +1,7 @@
 # PawPlayer
 
-> PawPlayer is an early version. **[Download it for Windows 10 and 11](https://github.com/openvalence/PawPlayer/releases/latest)**. There is no
-> download for Android yet. Device playback has only been tested with simulated devices, so keep a hand on Shift+Esc, which stops it.
+> PawPlayer is an early version. **[Download it](https://github.com/openvalence/PawPlayer/releases/latest)** for Windows 10 and 11, or as an APK for
+> 64-bit Android phones. Device playback has only been tested with simulated devices, so keep a hand on Shift+Esc, which stops it.
 > For help, ideas and bugs, come to the [Discord](https://discord.gg/ETq8u4Wm5k) or open an issue. For adults only (18+).
 
 PawPlayer plays a .paw pack, a .bean or a plain .funscript next to its video and previews the motion. It reads the
@@ -1091,7 +1091,8 @@ npm run build:android    # the page into dist/, then the APK for 64-bit ARM phon
 ```
 
 The APK is `src-tauri/target/apk/PawPlayer_<version>_arm64.apk`. It holds only the
-arm64-v8a library, which is what current phones run.
+arm64-v8a library, which is what current phones run. For a release, set `PAW_BUILD` to the commit count, which becomes the last part of the
+version, and `RUSTFLAGS` to `--remap-path-prefix=<your user folder>=home`. Without the second, the library holds the paths of the building PC.
 
 It is signed with PawPlayer's release key, which is outside the repo: `pawplayer-android.jks` and its password file
 `pawplayer-android.properties`, both in `%USERPROFILE%\.tauri`. A PC without them signs with its own Android debug key
